@@ -22,6 +22,11 @@ needs = ["machines/{MESH_NAME}"]
 file = "machines/tipping_trailer.toml"
 find = 'file = "tipping_trailer.mesh"'
 replace = 'file = "{MESH_NAME}"'
+
+[[site_edit]]
+file = "lang/pt-BR.toml"
+find = 'to = "Reboque basculante"'
+replace = 'to = "Reboque basculante (GD4-20HS)"'
 '''
 
 
