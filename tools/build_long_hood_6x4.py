@@ -14,10 +14,58 @@ MOD_ID = "aetherlaguna_long_hood_6x4"
 NAME = "Long Hood 6x4 Alongado"
 STRETCH = 1.40
 STEM = "hooklift_d379"
+HOIST_BASE = (1.00, -1.05)
+HOIST_TIP = (1.02, -6.172)
+HOIST_TOP = (1.71, 5.062)
+MAX_TIP_DEG = 50
+HOIST_TUBES = ("hoist_lo", "hoist_s1", "hoist_s2", "hoist_s3", "hoist_hi")
 
 
 def stretch(z):
     return z - STRETCH * min(1, max(0, (-1.20 - z) / 2.57))
+
+
+def hoist_top_z():
+    return stretch(HOIST_TIP[1] + HOIST_TOP[1]) - stretch(HOIST_TIP[1])
+
+
+def hoist_length(tip_z, top_z, angle):
+    angle = math.radians(angle)
+    y = HOIST_TIP[0] - HOIST_BASE[0] + HOIST_TOP[0] * math.cos(angle) + top_z * math.sin(angle)
+    z = tip_z - HOIST_BASE[1] - HOIST_TOP[0] * math.sin(angle) + top_z * math.cos(angle)
+    return math.hypot(y, z)
+
+
+def hoist_poses():
+    # Each moving stage follows a quarter of the line between the actual two pins.
+    tip_z = stretch(HOIST_TIP[1])
+    top_z = hoist_top_z()
+    poses = {"hoist_hi": (HOIST_TOP[0], top_z)}
+    for stage in range(1, 4):
+        fraction = stage / 4
+        poses[f"hoist_r{stage}"] = (
+            HOIST_BASE[0] + (HOIST_TIP[0] - HOIST_BASE[0]) * fraction,
+            HOIST_BASE[1] + (tip_z - HOIST_BASE[1]) * fraction,
+        )
+        poses[f"hoist_s{stage}"] = (HOIST_TOP[0] * fraction, top_z * fraction)
+    return poses
+
+
+def verify_hoist_overlap(bounds, tube_scale):
+    # The cap at the moving end points back toward the chassis; the other tubes point up.
+    assert all(name in bounds for name in HOIST_TUBES)
+    for angle in range(MAX_TIP_DEG + 1):
+        length = hoist_length(stretch(HOIST_TIP[1]), hoist_top_z(), angle)
+        spans = []
+        for index, name in enumerate(HOIST_TUBES):
+            lo, hi = bounds[name]
+            anchor = length * index / 4
+            if name == "hoist_hi":
+                lo, hi = -hi, -lo
+            spans.append((anchor + lo * tube_scale, anchor + hi * tube_scale))
+        for (_, end), (start, _) in zip(spans, spans[1:]):
+            if end - start < 0.025:
+                raise ValueError(f"Telescopic stages lose overlap at {angle} degrees")
 
 
 def build_mesh(source):
@@ -26,26 +74,39 @@ def build_mesh(source):
     bed = names["bed"]
     output = list(parts)
     geometry = bytearray(vertices)
+    poses = hoist_poses()
+    original_length = hoist_length(HOIST_TIP[1], HOIST_TOP[1], MAX_TIP_DEG)
+    new_length = hoist_length(stretch(HOIST_TIP[1]), hoist_top_z(), MAX_TIP_DEG)
+    tube_scale = new_length / original_length
+    # The two closed pin positions move together, so the donor rest rotations still apply.
     for i, part in enumerate(parts):
         name = part_name(part)
-        if i and part[1] == -1 and name != "chain_link":
+        if name in poses:
+            y, z = poses[name]
+            output[i] = (*part[:3], y, z, *part[5:])
+        elif i and part[1] == -1 and name != "chain_link":
             output[i] = (*part[:4], stretch(part[4]), *part[5:])
-        elif name == "hoist_hi" or name.startswith("hoist_s"):
-            parent_z = parts[part[1]][4]
-            output[i] = (*part[:4], stretch(parent_z + part[4]) - stretch(parent_z), *part[5:])
+    bounds = {}
     for owner, _, start, count, base in ranges:
-        if owner not in (0, bed):
+        name = part_name(parts[owner])
+        if owner not in (0, bed) and name not in HOIST_TUBES:
             continue
         pivot = parts[bed][4] if owner == bed else 0
         for index in set(struct.unpack_from(f"<{count}I", indices, start * 4)):
             offset = (base + index) * VERTEX.size
             x, y, z, nx, ny, nz, *color = VERTEX.unpack_from(vertices, offset)
-            if -3.77 < pivot + z < -1.20:
-                nz /= 1 + STRETCH / 2.57
-                norm = math.hypot(nx, ny, nz) or 1
-                nx, ny, nz = nx / norm, ny / norm, nz / norm
-            VERTEX.pack_into(geometry, offset, x, y, stretch(pivot + z) - stretch(pivot),
-                             nx, ny, nz, *color)
+            if name in HOIST_TUBES:
+                lo, hi = bounds.get(name, (z, z))
+                bounds[name] = (min(lo, z), max(hi, z))
+                z *= tube_scale
+                nz /= tube_scale
+            else:
+                if -3.77 < pivot + z < -1.20:
+                    nz /= 1 + STRETCH / 2.57
+                z = stretch(pivot + z) - stretch(pivot)
+            norm = math.hypot(nx, ny, nz) or 1
+            VERTEX.pack_into(geometry, offset, x, y, z, nx / norm, ny / norm, nz / norm, *color)
+    verify_hoist_overlap(bounds, tube_scale)
     return b"".join((struct.pack("<4s5I", b"DIGM", 2, len(output), len(ranges),
                                len(geometry) // VERTEX.size, len(indices) // 4),
                      *(PART.pack(*p) for p in output), *(RANGE.pack(*r) for r in ranges),
@@ -94,9 +155,9 @@ def install(donor, mods):
     rig = move_coordinates((donor / f"{STEM}_rig.toml").read_text(encoding="utf-8"))
     walk = build_walk((donor / f"{STEM}.walk.toml").read_text(encoding="utf-8"), mesh)
     hoist = (donor / "hoist.luau").read_text(encoding="utf-8")
-    hoist = hoist.replace("TIP_Z = 1.02, -6.172", f"TIP_Z = 1.02, {stretch(-6.172):.7g}")
+    hoist = hoist.replace("TIP_Z = 1.02, -6.172", f"TIP_Z = 1.02, {stretch(HOIST_TIP[1]):.7g}")
     hoist = hoist.replace("TOP_Z = 1.71, 5.062",
-                          f"TOP_Z = 1.71, {stretch(-1.11) - stretch(-6.172):.7g}")
+                          f"TOP_Z = 1.71, {hoist_top_z():.7g}")
     conf = tomllib.loads(item)
     original = tomllib.loads((donor / f"{STEM}.toml").read_text(encoding="utf-8"))
     assert conf["road_drive"] == original["road_drive"]
@@ -126,7 +187,7 @@ def install(donor, mods):
 id = "{MOD_ID}"
 name = "{NAME}"
 author = "AetherLaguna (variant), keemm4 (original)"
-version = 1
+version = 2
 
 [[item]]
 id = "{MOD_ID}"
