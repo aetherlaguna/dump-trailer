@@ -16,7 +16,7 @@ MANIFEST = f"""format = 2
 id = "{MOD_ID}"
 name = "{NAME}"
 author = "AetherLaguna"
-version = 4
+version = 5
 
 [[item]]
 id = "{ITEM_ID}"
@@ -240,7 +240,7 @@ mount = "tyre"
 [[axle]]
 name = "trailer_front"
 body = "trailer_frame"
-z = -9.31
+z = -10.302
 y = 0.54
 track = 2.06
 mount = "tyre"
@@ -248,7 +248,7 @@ mount = "tyre"
 [[axle]]
 name = "trailer_rear"
 body = "trailer_frame"
-z = -10.59
+z = -11.667
 y = 0.54
 track = 2.06
 mount = "tyre"
@@ -270,7 +270,8 @@ rate = 0.6
 def build_rig():
     blocks = [
         f'[[posed]]\npart = "{part}"\nframe = {frame}'
-        for frame, part in enumerate(("tractor", "trailer_frame", "bed", "tailgate"))
+        for part, frame in (("tractor", 0), ("trailer_frame", 1),
+                            ("hooklift_rear_module", 1), ("bed", 2), ("tailgate", 3))
     ]
 
     for index, (axle, frame) in enumerate(AXLES):
@@ -279,11 +280,10 @@ def build_rig():
             blocks.append(
                 f'[[road_wheel]]\npart = "wheel_{axle}_{side}"\nwheel = {wheel_index}'
             )
-        for part in (f"axle_{axle}", f"fender_{axle}") if frame == 1 else (f"axle_{axle}",):
-            blocks.append(
-                f'[[rigid_axle]]\npart = "{part}"\n'
-                f'wheels = [{first}, {first + 1}]\nframe = {frame}'
-            )
+        blocks.append(
+            f'[[rigid_axle]]\npart = "axle_{axle}"\n'
+            f'wheels = [{first}, {first + 1}]\nframe = {frame}'
+        )
     blocks.append(f"""[[cylinder]]
 base = "hoist_base"
 end = "hoist_end"
