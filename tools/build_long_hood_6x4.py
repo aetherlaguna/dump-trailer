@@ -18,7 +18,8 @@ HOIST_BASE = (1.00, -1.05)
 HOIST_TIP = (1.02, -6.172)
 HOIST_TOP = (1.71, 5.062)
 MAX_TIP_DEG = 50
-SUSPENSION_FREQ = 2.30
+SUSPENSION_MAX = 0.235
+SUSPENSION_FREQ = 2.20
 SUSPENSION_DAMPING = 0.80
 HOIST_TUBES = ("hoist_lo", "hoist_s1", "hoist_s2", "hoist_s3", "hoist_hi")
 
@@ -129,6 +130,7 @@ def build_item(source):
                         "[0.475, 0.304, 5.055], at = [0, 0.734, -2.795]")
     item = item.replace('name = "Long-hood dump truck"', f'name = "{NAME}"', 1)
     item = re.sub(r"^coarse = .*\n", "", item, flags=re.M)
+    item = re.sub(r"^suspension_max = .+$", f"suspension_max = {SUSPENSION_MAX}", item, flags=re.M)
     item = re.sub(r"^suspension_freq = .+$", f"suspension_freq = {SUSPENSION_FREQ}", item, flags=re.M)
     item = re.sub(r"^suspension_damping = .+$", f"suspension_damping = {SUSPENSION_DAMPING}", item, flags=re.M)
     return item
@@ -167,7 +169,10 @@ def install(donor, mods):
     assert conf["road_drive"] == original["road_drive"]
     assert conf["bogie"] == original["bogie"]
     assert conf["wheels"] == {
-        **original["wheels"], "suspension_freq": SUSPENSION_FREQ, "suspension_damping": SUSPENSION_DAMPING,
+        **original["wheels"],
+        "suspension_max": SUSPENSION_MAX,
+        "suspension_freq": SUSPENSION_FREQ,
+        "suspension_damping": SUSPENSION_DAMPING,
     }
     assert [a["name"] for a in conf["axle"]] == conf["road_drive"][0]["axles"]
     assert all(a["body"] == "chassis" for a in conf["axle"])
@@ -194,7 +199,7 @@ def install(donor, mods):
 id = "{MOD_ID}"
 name = "{NAME}"
 author = "AetherLaguna (variant), keemm4 (original)"
-version = 3
+version = 4
 
 [[item]]
 id = "{MOD_ID}"
