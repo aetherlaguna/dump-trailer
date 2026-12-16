@@ -1,6 +1,7 @@
 """Build a reversible Benson towing probe over the stock wheeled crusher."""
 
 import argparse
+import math
 from pathlib import Path
 from runpy import run_path
 from shutil import rmtree
@@ -54,7 +55,7 @@ def build_mesh(crusher, benson):
     indices = bytearray()
 
     def copy_mesh_range(row, part_id, slot, source_vertices, source_indices, origin,
-                        recolour=False, selected=None):
+                        recolour=False, selected=None, fit_body=False):
         _, _, start, count, base = row
         source = selected if selected is not None else struct.unpack_from(f"<{count}I", source_indices, start * 4)
         count = len(source)
@@ -64,7 +65,15 @@ def build_mesh(crusher, benson):
             x, y, z, nx, ny, nz, r, g, b, alpha = VERTEX.unpack_from(source_vertices, (base + i) * VERTEX.size)
             if recolour:
                 r, g, b = tuple(round(c * factor) for c, factor in zip((r, g, b), (0.72, 0.74, 0.76)))
-            vertices.extend(VERTEX.pack(x + origin[0], y + origin[1], z + origin[2],
+            z += origin[2]
+            if fit_body and z > 0.78:
+                scale = 0.32
+                z = 0.78 + (z - 0.78) * scale
+                nz /= scale
+                length = math.hypot(nx, ny, nz)
+                if length:
+                    nx, ny, nz = nx / length, ny / length, nz / length
+            vertices.extend(VERTEX.pack(x + origin[0], y + origin[1], z,
                                         nx, ny, nz, r, g, b, alpha))
         for i in source:
             indices.extend(struct.pack("<I", unique[i]))
@@ -79,7 +88,7 @@ def build_mesh(crusher, benson):
         _, _, x, y, z, *_ = part
         slot = 10 if row[1] == 0 else row[1]
         copy_mesh_range(row, 0, slot, custom_vertices, custom_indices,
-                        (x, y + shift_y, z + shift_z), recolour=row[1] == 0)
+                        (x, y + shift_y, z + shift_z), recolour=row[1] == 0, fit_body=True)
     drawbar_triangles = 0
     for row in stock_ranges:
         owner, slot, start, count, base = row
@@ -88,8 +97,7 @@ def build_mesh(crusher, benson):
         if owner != 0:
             continue
 
-        # The original eye is at Z 5.30. Move the complete donor drawbar with
-        # its eye to the new coupling point at Z 10.65.
+        # Keep the complete drawbar and eye at their stock positions.
         raw = struct.unpack_from(f"<{count}I", stock_indices, start * 4)
         positions = {i: VERTEX.unpack_from(stock_vertices, (base + i) * VERTEX.size)[:3]
                      for i in set(raw)}
@@ -101,7 +109,7 @@ def build_mesh(crusher, benson):
                 selected.extend(index for face in group for index in face)
         if selected:
             drawbar_triangles += len(selected) // 3
-            copy_mesh_range(row, 0, slot, stock_vertices, stock_indices, (0.0, 0.0, 5.35),
+            copy_mesh_range(row, 0, slot, stock_vertices, stock_indices, (0.0, 0.0, 0.0),
                             selected=selected)
     if drawbar_triangles < 500:
         raise ValueError("Stock crusher drawbar geometry was not found")
@@ -118,14 +126,10 @@ def build_mesh(crusher, benson):
 def build_manifest(crusher_toml, portuguese):
     edits = [
         ("machines/wheeled_crusher.toml", 'file = "wheeled_crusher.mesh"', f'file = "{MESH_NAME}"'),
-        # Extend the coupling point ahead of the longer Benson body.
-        ("machines/wheeled_crusher.toml", "eye = [0.0, 1.04, 5.30]", "eye = [0.0, 1.04, 10.65]"),
-        ("machines/wheeled_crusher.toml", "drawbar_half = [0.25, 0.07, 1.175]", "drawbar_half = [0.25, 0.07, 3.85]"),
-        ("machines/wheeled_crusher.toml", "drawbar_at = [0.0, 1.00, 4.125]", "drawbar_at = [0.0, 1.00, 6.80]"),
         ("lang/pt-BR.toml", 'to = "Britador sobre rodas"', 'to = "Benson - Teste de reboque"'),
     ]
     manifest = f"""name = "Benson - Teste de reboque"
-version = "0.2.0"
+version = "0.3.0"
 author = "AetherLaguna"
 description = "Temporary Benson model on the stock towable crusher"
 loader = "4.0"
@@ -142,9 +146,10 @@ needs = ["machines/{MESH_NAME}"]
         manifest += f"\n[[site_edit]]\nfile = \"{file}\"\nfind = '{find}'\nreplace = '{replacement}'\n"
 
     initial, result = tomllib.loads(crusher_toml), tomllib.loads(modified)
-    assert initial["name"] == result["name"] == "wheeled_crusher"
-    assert initial["wheels"] == result["wheels"]
-    assert initial["mesh"]["rig"] == result["mesh"]["rig"]
+    expected_mesh = initial["mesh"].copy()
+    expected_mesh["file"] = MESH_NAME
+    assert result == {**initial, "mesh": expected_mesh}
+    assert result["frame"]["eye"] == [0.0, 1.04, 5.30]
     return manifest
 
 
