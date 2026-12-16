@@ -16,7 +16,7 @@ MANIFEST = f"""format = 2
 id = "{MOD_ID}"
 name = "{NAME}"
 author = "AetherLaguna"
-version = 5
+version = 6
 
 [[item]]
 id = "{ITEM_ID}"
@@ -294,7 +294,7 @@ pin_axis = [1.0, 0.0, 0.0]""")
     return "\n\n".join(blocks) + "\n"
 
 
-def install(mods_dir, game, archive_reader, archive, reader_dir):
+def install(mods_dir, game, archive_reader, archive, reader_dir, dump_archive):
     target = mods_dir / MOD_ID
     if target.exists():
         raise FileExistsError(f"Package already installed: {target}")
@@ -306,7 +306,7 @@ def install(mods_dir, game, archive_reader, archive, reader_dir):
         ):
             (staging / name).write_text(data, encoding="utf-8")
         with (staging / "benson.mesh").open("wb") as stream:
-            build_reference_model(stream, game, archive_reader, archive, reader_dir)
+            build_reference_model(stream, game, archive_reader, archive, reader_dir, dump_archive)
         staging.rename(target)
     finally:
         if staging.exists():
@@ -321,10 +321,11 @@ def main():
     parser.add_argument("--archive-reader", type=Path, required=True)
     parser.add_argument("--benson-zip", type=Path, required=True)
     parser.add_argument("--i3d-reader", type=Path, required=True)
+    parser.add_argument("--dump-truck-zip", type=Path, required=True)
     args = parser.parse_args()
     try:
         print(install(args.mods_dir.resolve(strict=True), args.game, args.archive_reader,
-                      args.benson_zip, args.i3d_reader))
+                      args.benson_zip, args.i3d_reader, args.dump_truck_zip))
     except OSError as error:
         parser.exit(1, f"{error}\n")
 
