@@ -8,6 +8,8 @@ import struct
 import tomllib
 from uuid import uuid4
 
+from benson_reference_mesh import components
+
 
 MOD_ID = "benson_tow_probe"
 MESH_NAME = "benson_tow_probe.mesh"
@@ -51,9 +53,11 @@ def build_mesh(crusher, benson):
     vertices = bytearray()
     indices = bytearray()
 
-    def copy_mesh_range(row, part_id, slot, source_vertices, source_indices, origin, recolour=False):
+    def copy_mesh_range(row, part_id, slot, source_vertices, source_indices, origin,
+                        recolour=False, selected=None):
         _, _, start, count, base = row
-        source = struct.unpack_from(f"<{count}I", source_indices, start * 4)
+        source = selected if selected is not None else struct.unpack_from(f"<{count}I", source_indices, start * 4)
+        count = len(source)
         unique = {index: i for i, index in enumerate(dict.fromkeys(source))}
         ranges.append((part_id, slot, len(indices) // 4, count, len(vertices) // VERTEX.size))
         for i in unique:
@@ -76,9 +80,31 @@ def build_mesh(crusher, benson):
         slot = 10 if row[1] == 0 else row[1]
         copy_mesh_range(row, 0, slot, custom_vertices, custom_indices,
                         (x, y + shift_y, z + shift_z), recolour=row[1] == 0)
+    drawbar_triangles = 0
     for row in stock_ranges:
-        if part_name(stock_parts[row[0]]) in STOCK_PARTS:
-            copy_mesh_range(row, row[0], row[1], stock_vertices, stock_indices, (0, 0, 0))
+        owner, slot, start, count, base = row
+        if part_name(stock_parts[owner]) in STOCK_PARTS:
+            copy_mesh_range(row, owner, slot, stock_vertices, stock_indices, (0, 0, 0))
+        if owner != 0:
+            continue
+
+        # The original eye is at Z 5.30. Move the complete donor drawbar with
+        # its eye to the new coupling point at Z 10.65.
+        raw = struct.unpack_from(f"<{count}I", stock_indices, start * 4)
+        positions = {i: VERTEX.unpack_from(stock_vertices, (base + i) * VERTEX.size)[:3]
+                     for i in set(raw)}
+        faces = [raw[i:i + 3] for i in range(0, count, 3)]
+        selected = []
+        for group, ((x0, x1), (y0, y1), (z0, z1)) in components(faces, positions):
+            if (-0.65 <= x0 <= x1 <= 0.65 and 0.93 <= y0 <= y1 <= 1.15
+                    and 2.80 <= z0 <= z1 <= 5.42 and z1 >= 4.9):
+                selected.extend(index for face in group for index in face)
+        if selected:
+            drawbar_triangles += len(selected) // 3
+            copy_mesh_range(row, 0, slot, stock_vertices, stock_indices, (0.0, 0.0, 5.35),
+                            selected=selected)
+    if drawbar_triangles < 500:
+        raise ValueError("Stock crusher drawbar geometry was not found")
 
     # Empty stock nodes remain available for references from the native crusher rig.
     return b"".join((
@@ -99,7 +125,7 @@ def build_manifest(crusher_toml, portuguese):
         ("lang/pt-BR.toml", 'to = "Britador sobre rodas"', 'to = "Benson - Teste de reboque"'),
     ]
     manifest = f"""name = "Benson - Teste de reboque"
-version = "0.1.0"
+version = "0.2.0"
 author = "AetherLaguna"
 description = "Temporary Benson model on the stock towable crusher"
 loader = "4.0"
