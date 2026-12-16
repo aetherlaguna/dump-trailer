@@ -99,14 +99,15 @@ def box(obj, center, half, *, lean=0.0, skew=0.0, material=None):
         (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7),
     ], material)
 
-def wheel(obj, x, z):
+def wheel(obj, x, z, *, hub_y=0.43, radius=0.43):
     segments = 12
+    radial_scale = radius / 0.43
 
     def rings(profile, colours):
         vertices = [
-            (x + side, 0.43 + radius * cos(tau * i / segments),
-             z + radius * sin(tau * i / segments))
-            for side, radius in profile
+            (x + side, hub_y + ring_radius * radial_scale * cos(tau * i / segments),
+             z + ring_radius * radial_scale * sin(tau * i / segments))
+            for side, ring_radius in profile
             for i in range(segments)
         ]
         for band, colour in enumerate(colours):
@@ -144,12 +145,12 @@ def wheel(obj, x, z):
             angle = tau * (i + 0.16 * side) / segments
             first = len(vertices)
             for tangent in (-0.054, 0.054):
-                for across, radius in ((-0.068, 0.394), (0.068, 0.394),
+                for across, block_radius in ((-0.068, 0.394), (0.068, 0.394),
                                        (0.068, 0.426), (-0.068, 0.426)):
                     offset = tangent + side * 0.30 * across
                     vertices.append((x + 0.073 * side + across,
-                                     0.43 + radius * cos(angle) - offset * sin(angle),
-                                     z + radius * sin(angle) + offset * cos(angle)))
+                                     hub_y + block_radius * radial_scale * cos(angle) - offset * sin(angle),
+                                     z + block_radius * radial_scale * sin(angle) + offset * cos(angle)))
             faces.extend(tuple(first + v for v in face) for face in block_faces)
     obj.mesh(vertices, faces, (10, tread))
 
