@@ -59,6 +59,17 @@ def build_mesh(crusher, long_hood):
     wheel_scale = 0.672 / 0.52
     body_scale = (2.00 / 1.86, wheel_scale, z_scale)
     body_offset = (0, 0.672 - mid[3] * wheel_scale, -axle_center * z_scale)
+    output_parts = stock_parts.copy()
+    moving_nodes = {}
+    for name in ("bed", "tailgate"):
+        part = donor_nodes[name]
+        node_id = len(output_parts)
+        parent = 0 if name == "bed" else moving_nodes["bed"]
+        position = tuple(p * scale for p, scale in zip(part[2:5], body_scale))
+        if name == "bed":
+            position = tuple(p + offset for p, offset in zip(position, body_offset))
+        output_parts.append((part[0], parent, *position, *part[5:]))
+        moving_nodes[name] = node_id
     ranges = []
     vertices = bytearray()
     indices = bytearray()
@@ -95,17 +106,23 @@ def build_mesh(crusher, long_hood):
             used_parts.add(name)
         elif name in BODY_PARTS:
             position = [0.0, 0.0, 0.0]
+            target = 0
             # The selected Long Hood parts and their parents have neutral rest rotations.
             while True:
                 if part[5:] != (0.0, 0.0, 0.0, 1.0):
                     raise ValueError(f"Unexpected rest rotation for {name}")
+                pivot = part_name(part)
+                if pivot in moving_nodes:
+                    target = moving_nodes[pivot]
+                    break
                 position = [a + b for a, b in zip(position, part[2:5])]
                 if part[1] == -1:
                     break
                 part = donor_parts[part[1]]
-            origin = tuple(p * scale + offset for p, scale, offset in
-                           zip(position, body_scale, body_offset))
-            copy_mesh_range(row, 0, 10, donor_vertices, donor_indices, origin, scale=body_scale)
+            origin = tuple(p * scale for p, scale in zip(position, body_scale))
+            if target == 0:
+                origin = tuple(p + offset for p, offset in zip(origin, body_offset))
+            copy_mesh_range(row, target, 10, donor_vertices, donor_indices, origin, scale=body_scale)
             used_parts.add(name)
         elif owner == 0:
             raw = struct.unpack_from(f"<{count}I", donor_indices, start * 4)
@@ -159,9 +176,9 @@ def build_mesh(crusher, long_hood):
 
     # Empty stock nodes remain available for references from the native crusher rig.
     return b"".join((
-        struct.pack("<4s5I", b"DIGM", 2, len(stock_parts), len(ranges),
+        struct.pack("<4s5I", b"DIGM", 2, len(output_parts), len(ranges),
                     len(vertices) // VERTEX.size, len(indices) // 4),
-        *(PART.pack(*part) for part in stock_parts),
+        *(PART.pack(*part) for part in output_parts),
         *(RANGE.pack(*row) for row in ranges), vertices, indices,
     ))
 
@@ -172,7 +189,7 @@ def build_manifest(crusher_toml, portuguese):
         ("lang/pt-BR.toml", 'to = "Britador sobre rodas"', 'to = "Benson - Teste de reboque"'),
     ]
     manifest = f"""name = "Benson - Teste de reboque"
-version = "0.5.0"
+version = "0.6.0"
 author = "AetherLaguna"
 description = "Temporary Benson model on the stock towable crusher"
 loader = "4.0"
