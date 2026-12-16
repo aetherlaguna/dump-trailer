@@ -5,7 +5,7 @@ from pathlib import Path
 from shutil import rmtree
 from uuid import uuid4
 
-from generate_model import NativeMesh, box, wheel
+from benson_reference_mesh import AXLES, build_reference_model
 
 
 MOD_ID = "aetherlaguna_benson"
@@ -16,7 +16,7 @@ MANIFEST = f"""format = 2
 id = "{MOD_ID}"
 name = "{NAME}"
 author = "AetherLaguna"
-version = 1
+version = 2
 
 [[item]]
 id = "{ITEM_ID}"
@@ -28,55 +28,52 @@ MACHINE = f"""name = "{NAME}"
 [model]
 file = "benson.mesh"
 rig = "benson_rig.toml"
-frames = [{{ body = "tractor" }}, {{ body = "trailer_frame" }}, {{ body = "bed" }}, {{ tailgate = "tailgate" }}]
+frames = [{{ body = "tractor" }}, {{ body = "trailer_frame" }}, {{ body = "bed" }}, {{ tailgate = "tailgate" }}, {{ body = "trailer_frame", at = [0.0, 0.70, -9.74] }}]
 
 [model.paint]
 bed = [0.72, 0.74, 0.76]
 
 [[body]]
 name = "tractor"
-part = "tractor"
-mass = 6000
-center_of_mass = [0.0, 0.82, 0.30]
+mass = 8200
+center_of_mass = [0.0, 0.92, -0.24]
 hull = true
 shape = [
-  {{ box = [0.55, 0.17, 1.70], at = [0.0, 0.70, 0.15] }},
-  {{ box = [0.88, 0.72, 0.53], at = [0.0, 1.51, 0.18] }},
-  {{ box = [0.49, 0.28, 0.68], at = [0.0, 1.15, 1.37] }},
+  {{ box = [0.57, 0.19, 3.65], at = [0.0, 0.83, -0.22] }},
+  {{ box = [0.95, 0.98, 0.96], at = [0.0, 1.94, 2.94] }},
 ]
 
 [[body]]
 name = "trailer_frame"
-part = "trailer_frame"
-origin = [0.0, 0.0, -4.9]
+origin = [0.0, 0.0, -8.29]
 mass = 2600
-center_of_mass = [0.0, 0.80, -4.80]
+center_of_mass = [0.0, 0.90, -8.80]
 hull = true
 shape = [
-  {{ box = [0.56, 0.15, 3.12], at = [0.0, 0.79, -4.83] }},
-  {{ box = [0.56, 0.06, 0.34], at = [0.0, 1.14, -1.45] }},
+  {{ box = [0.58, 0.15, 5.15], at = [0.0, 0.91, -9.15] }},
+  {{ box = [0.59, 0.06, 0.36], at = [0.0, 1.13, -3.75] }},
 ]
 
 [[body]]
 name = "bed"
-part = "bed"
-origin = [0.0, 0.98, -7.95]
+origin = [0.0, 1.17, -14.56]
 mass = 1750
 bears = true
 grains = true
 shape = [
-  {{ hopper = {{ floor_half_width = 0.97, rail_half_width = 1.09, floor_y = 1.05, knee_y = 1.14, rail_y = 2.14, front_z = -1.85, chute_z = -7.52, lip_z = -7.92, lip_rise = 0.04, front_lean_deg = 0.0, thickness = 0.045 }} }},
+  {{ hopper = {{ floor_half_width = 1.00, rail_half_width = 1.30, floor_y = 1.25, knee_y = 1.60, rail_y = 3.24, front_z = -3.0, chute_z = -14.44, lip_z = -14.82, lip_rise = 0.04, front_lean_deg = 0.0, thickness = 0.045 }} }},
 ]
 
 [[joint]]
 name = "fifth_wheel"
-kind = "articulation"
+kind = "gimbal"
 parent = "tractor"
 child = "trailer_frame"
-at = [0.0, 1.18, -1.45]
+at = [0.0, 1.10, -3.75]
 axes = [
-  {{ name = "roll", axis = [0.0, 0.0, 1.0], min_deg = -12, max_deg = 12 }},
-  {{ name = "yaw", axis = [0.0, 1.0, 0.0], min_deg = -42, max_deg = 42, hz = 3.0, damping = 0.9 }},
+  {{ name = "yaw", axis = [0.0, 1.0, 0.0], min_deg = -72, max_deg = 72 }},
+  {{ name = "pitch", axis = [1.0, 0.0, 0.0], min_deg = -15, max_deg = 15 }},
+  {{ name = "roll", axis = [0.0, 0.0, 1.0], min_deg = -6, max_deg = 6 }},
 ]
 
 [[joint]]
@@ -84,28 +81,19 @@ name = "tip"
 kind = "hinge"
 parent = "trailer_frame"
 child = "bed"
-at = [0.0, 0.98, -7.95]
+at = [0.0, 1.17, -14.56]
 axis = [-1.0, 0.0, 0.0]
 min_deg = 0
 max_deg = 48
-
-[[steer]]
-name = "articulated_steering"
-joint = "fifth_wheel.yaw"
-engine = "engine"
-ask = "steering.value"
-held = true
-torque = 65000
-rate_deg = 26
 
 [[seat]]
 name = "cab"
 body = "tractor"
 part = "cab_seat"
-eye = [0.40, 1.97, 0.14]
+eye = [0.61, 2.36, 2.93]
 spring = {{ hz = 1.8, damping = 0.65, travel = 0.025 }}
 fov_deg = 90
-chase_focus = {{ body = "tractor", at = [0.0, 1.4, 0.1] }}
+chase_focus = {{ body = "tractor", at = [0.0, 1.6, 1.1] }}
 
 [[control]]
 name = "throttle"
@@ -140,21 +128,27 @@ seat = "cab"
 start_s = 0.8
 idle_rpm = 700
 rated_rpm = 2100
-power = 175000
 
-[[wheel_drive]]
+[[road_drive]]
 name = "drive"
 engine = "engine"
-axles = ["tractor_axle"]
+axles = ["tractor_front", "tractor_rear"]
 throttle = "throttle.value"
 brake = "brake.value"
-rimpull = 28000
-rise_s = 0.5
-brake_rise_s = 0.11
-top_speed = 10.0
-gear_ratios = [5.0, 3.0, 1.8, 1.1]
-reverse_ratios = [-4.0]
-differential_ratio = 16
+steer = "steering.value"
+steer_max_deg = 32
+steer_rate = 1.1
+brake_torque = 6200
+max_speed = 12.0
+engine_torque = 1250
+torque_curve = [0.65, 1.0, 0.78]
+torque_peak_at = 0.46
+engine_inertia = 2.5
+gear_ratios = [7.0, 4.7, 3.3, 2.1, 1.2]
+reverse_ratios = [-5.8]
+differential_ratio = 5.8
+shift_down_idle = 1.45
+shift_up_frac = 0.88
 
 [[pump]]
 name = "pump"
@@ -166,8 +160,8 @@ joint = "tip"
 pump = "pump"
 ask = "tip.value"
 rate_deg = 4.0
-relief = 330000
-load = {{ container = "bed", reach = 3.1 }}
+relief = 850000
+load = {{ container = "bed", reach = 5.4 }}
 
 [[container]]
 name = "bed"
@@ -182,21 +176,21 @@ sells = true
 name = "tailgate"
 container = "bed"
 part = "tailgate"
-pivot = [0.0, 2.15, -7.97]
-foot = [0.0, 1.05, -7.97]
-bend = [0.0, 1.20, -7.97]
-top = [0.0, 2.14, -7.97]
-half_width = 1.10
+pivot = [0.0, 3.73, -14.90]
+foot = [0.0, 1.42, -14.90]
+bend = [0.0, 1.69, -14.90]
+top = [0.0, 3.64, -14.90]
+half_width = 1.28
 thickness = 0.045
 open_deg = 2
-chain_eye = [1.12, 2.24, -7.50]
+chain_eye = [1.29, 3.85, -14.28]
 chain_slack = 0.10
-chain_anchor = {{ body = "trailer_frame", at = [1.12, 0.79, -7.05] }}
+chain_anchor = {{ body = "trailer_frame", at = [1.29, 1.08, -13.82] }}
 
 [wheels]
-radius = 0.43
+radius = 0.54
 width = 0.40
-rim_radius = 0.20
+rim_radius = 0.26
 mass = 95
 tyre_freq = 2.4
 tyre_damping = 0.7
@@ -208,28 +202,42 @@ rolling_resistance = 0.03
 compact_depth = 0.6
 
 [[axle]]
-name = "tractor_axle"
+name = "tractor_front"
 body = "tractor"
-z = 1.02
-y = 0.43
-track = 1.92
+z = 2.54
+y = 0.54
+track = 2.06
+mount = "tyre"
+
+[[axle]]
+name = "tractor_rear"
+body = "tractor"
+z = -3.23
+y = 0.54
+track = 2.06
 mount = "tyre"
 
 [[axle]]
 name = "trailer_front"
 body = "trailer_frame"
-z = -5.92
-y = 0.43
+z = -11.01
+y = 0.54
 track = 1.92
 mount = "tyre"
 
 [[axle]]
 name = "trailer_rear"
 body = "trailer_frame"
-z = -7.24
-y = 0.43
+z = -12.29
+y = 0.54
 track = 1.92
 mount = "tyre"
+
+[[bogie]]
+name = "tractor_running_gear"
+axles = ["tractor_front", "tractor_rear"]
+pitch_max_deg = 1
+rate = 0.6
 
 [[bogie]]
 name = "trailer_tandem"
@@ -238,58 +246,14 @@ pitch_max_deg = 14
 rate = 0.6
 """
 
-AXLES = (("tractor", 1.02, 0), ("mid", -5.92, 1), ("rear", -7.24, 1))
-
-
-def build_model(stream):
-    mesh = NativeMesh(stream)
-    blue = (10, (41, 73, 102))
-    charcoal = (10, (39, 41, 44))
-    steel = (10, (137, 143, 145))
-    glass = (10, (41, 64, 77))
-    mesh.object("tractor", (0.0, 0.0, 0.0))
-    for x in (-0.46, 0.46):
-        box(mesh, (x, 0.70, 0.13), (0.085, 0.14, 1.69), material=charcoal)
-    box(mesh, (0.0, 1.44, 0.19), (0.89, 0.33, 0.51), material=blue)
-    box(mesh, (0.0, 1.93, 0.18), (0.83, 0.22, 0.47), material=glass)
-    box(mesh, (0.0, 2.17, 0.17), (0.91, 0.065, 0.54), material=blue)
-    box(mesh, (0.0, 1.19, 1.42), (0.53, 0.28, 0.66), material=blue)
-    box(mesh, (0.0, 1.20, 2.08), (0.49, 0.23, 0.025), material=steel)
-    box(mesh, (0.0, 0.70, 2.11), (1.06, 0.11, 0.09), material=steel)
-    box(mesh, (0.0, 1.08, -1.45), (0.58, 0.10, 0.35), material=steel)
-    mesh.object("cab_seat", (0.40, 1.28, 0.12))
-
-    mesh.object("trailer_frame", (0.0, 0.0, -4.9))
-    for x in (-0.46, 0.46):
-        box(mesh, (x, 0.78, -4.83), (0.085, 0.15, 3.12), material=charcoal)
-    box(mesh, (0.0, 1.10, -1.45), (0.53, 0.08, 0.32), material=steel)
-    box(mesh, (0.0, 0.64, -7.90), (1.11, 0.10, 0.085), material=charcoal)
-
-    mesh.object("bed", (0.0, 0.98, -7.95))
-    box(mesh, (0.0, 1.02, -4.88), (0.99, 0.035, 3.04), material=steel)
-    for side in (-1, 1):
-        box(mesh, (side * 1.025, 1.60, -4.88), (0.032, 0.54, 3.04), lean=side * 0.095)
-        box(mesh, (side * 1.08, 2.15, -4.88), (0.05, 0.035, 3.04), material=steel)
-        for z in (-2.62, -3.79, -4.96, -6.13, -7.29):
-            box(mesh, (side * 1.052, 1.60, z), (0.026, 0.50, 0.035), lean=side * 0.095)
-    box(mesh, (0.0, 1.60, -1.85), (1.02, 0.54, 0.035))
-    mesh.object("tailgate", (0.0, 2.15, -7.97))
-    box(mesh, (0.0, 1.60, -7.97), (1.10, 0.54, 0.03))
-    for x in (-0.88, 0.88):
-        box(mesh, (x, 1.12, -8.011), (0.08, 0.031, 0.01), material=(10, (175, 29, 26)))
-
-    for axle, z, _ in AXLES:
-        mesh.object(f"axle_{axle}", (0.0, 0.43, z))
-        box(mesh, (0.0, 0.43, z), (0.96, 0.055, 0.065), material=charcoal)
-        for side, x in (("r", -0.96), ("l", 0.96)):
-            mesh.object(f"wheel_{axle}_{side}", (x, 0.43, z))
-            wheel(mesh, x, z)
-    mesh.finish()
-
 
 def build_rig():
-    blocks = []
-    for index, (axle, _, frame) in enumerate(AXLES):
+    blocks = [
+        f'[[posed]]\npart = "{part}"\nframe = {frame}'
+        for frame, part in enumerate(("tractor", "trailer_frame", "bed", "tailgate"))
+    ]
+    blocks.append('[[posed]]\npart = "lift_axle"\nframe = 4')
+    for index, (axle, frame) in enumerate(AXLES):
         first = index * 2
         for wheel_index, side in enumerate(("r", "l"), start=first):
             blocks.append(
@@ -302,7 +266,7 @@ def build_rig():
     return "\n\n".join(blocks) + "\n"
 
 
-def install(mods_dir):
+def install(mods_dir, game, archive_reader, archive, reader_dir):
     target = mods_dir / MOD_ID
     if target.exists():
         raise FileExistsError(f"Package already installed: {target}")
@@ -314,7 +278,7 @@ def install(mods_dir):
         ):
             (staging / name).write_text(data, encoding="utf-8")
         with (staging / "benson.mesh").open("wb") as stream:
-            build_model(stream)
+            build_reference_model(stream, game, archive_reader, archive, reader_dir)
         staging.rename(target)
     finally:
         if staging.exists():
@@ -325,9 +289,14 @@ def install(mods_dir):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mods_dir", type=Path, help="existing native mods directory")
+    parser.add_argument("--game", type=Path, required=True)
+    parser.add_argument("--archive-reader", type=Path, required=True)
+    parser.add_argument("--benson-zip", type=Path, required=True)
+    parser.add_argument("--i3d-reader", type=Path, required=True)
     args = parser.parse_args()
     try:
-        print(install(args.mods_dir.resolve(strict=True)))
+        print(install(args.mods_dir.resolve(strict=True), args.game, args.archive_reader,
+                      args.benson_zip, args.i3d_reader))
     except OSError as error:
         parser.exit(1, f"{error}\n")
 
