@@ -98,37 +98,57 @@ def box(obj, center, half, *, lean=0.0, skew=0.0):
 
 def wheel(obj, x, z):
     segments = 12
-    # Profile from the inner sidewall across the tread to the outer sidewall.
-    profile = ((-0.20, 0.26), (-0.20, 0.36), (-0.14, 0.43),
-               (0.14, 0.43), (0.20, 0.36), (0.20, 0.26))
-    vertices = [
-        (x + side, 0.43 + radius * cos(tau * i / segments),
-         z + radius * sin(tau * i / segments))
-        for side, radius in profile
-        for i in range(segments)
-    ]
-    # The stock hooklift wheel uses baked vertex colours in slot 10.
-    # Match its palette without bundling its mesh or requiring image textures.
-    sidewall = (39, 39, 48)
-    tread = (60, 61, 64)
-    groove = (16, 16, 18)
-    rim = (206, 209, 214)
-    surfaces = {colour: [] for colour in (sidewall, tread, groove, rim)}
-    for band in range(len(profile) - 1):
-        start = band * segments
-        for i in range(segments):
-            following = (i + 1) % segments
-            face = (start + i, start + following,
-                    start + segments + following, start + segments + i)
-            colour = sidewall
-            if band == 2:
-                colour = tread if i % 2 else groove
-            surfaces[colour].append(face)
 
-    last = (len(profile) - 1) * segments
-    surfaces[rim] = [tuple(reversed(range(segments))), tuple(range(last, last + segments))]
-    for colour, faces in surfaces.items():
-        obj.mesh(vertices, faces, (10, colour))
+    def rings(profile, colours):
+        vertices = [
+            (x + side, 0.43 + radius * cos(tau * i / segments),
+             z + radius * sin(tau * i / segments))
+            for side, radius in profile
+            for i in range(segments)
+        ]
+        for band, colour in enumerate(colours):
+            start = band * segments
+            faces = []
+            for i in range(segments):
+                following = (i + 1) % segments
+                faces.append((start + i, start + following,
+                              start + segments + following, start + segments + i))
+            obj.mesh(vertices, faces, (10, colour))
+        last = (len(profile) - 1) * segments
+        caps = [tuple(reversed(range(segments))), tuple(range(last, last + segments))]
+        obj.mesh(vertices, caps, (10, colours[-1]))
+
+    sidewall = (39, 39, 48)
+    groove = (16, 16, 18)
+    tread = (60, 61, 64)
+    steel = (91, 94, 101)
+    hub = (165, 32, 27)
+    rings(((-0.194, 0.23), (-0.20, 0.36), (-0.14, 0.412),
+           (0.14, 0.412), (0.20, 0.36), (0.194, 0.23)),
+          (sidewall, sidewall, groove, sidewall, sidewall))
+    rings(((-0.206, 0.17), (-0.202, 0.22), (0.202, 0.22), (0.206, 0.17)),
+          (steel, groove, steel))
+    rings(((-0.226, 0.073), (-0.214, 0.09), (0.214, 0.09), (0.226, 0.073)),
+          (hub, hub, hub))
+
+    # Twelve pairs of staggered blocks bridge the centre of the running band.
+    vertices = []
+    faces = []
+    block_faces = ((3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4),
+                   (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))
+    for i in range(segments):
+        for side in (-1, 1):
+            angle = tau * (i + 0.16 * side) / segments
+            first = len(vertices)
+            for tangent in (-0.054, 0.054):
+                for across, radius in ((-0.068, 0.394), (0.068, 0.394),
+                                       (0.068, 0.426), (-0.068, 0.426)):
+                    offset = tangent + side * 0.30 * across
+                    vertices.append((x + 0.073 * side + across,
+                                     0.43 + radius * cos(angle) - offset * sin(angle),
+                                     z + radius * sin(angle) + offset * cos(angle)))
+            faces.extend(tuple(first + v for v in face) for face in block_faces)
+    obj.mesh(vertices, faces, (10, tread))
 
 
 def build(stream):
