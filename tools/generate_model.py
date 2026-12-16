@@ -107,21 +107,28 @@ def wheel(obj, x, z):
         for side, radius in profile
         for i in range(segments)
     ]
-    rubber = []
-    ribs = []
+    # The stock hooklift wheel uses baked vertex colours in slot 10.
+    # Match its palette without bundling its mesh or requiring image textures.
+    sidewall = (39, 39, 48)
+    tread = (60, 61, 64)
+    groove = (16, 16, 18)
+    rim = (206, 209, 214)
+    surfaces = {colour: [] for colour in (sidewall, tread, groove, rim)}
     for band in range(len(profile) - 1):
         start = band * segments
         for i in range(segments):
             following = (i + 1) % segments
             face = (start + i, start + following,
                     start + segments + following, start + segments + i)
-            (ribs if band == 2 and i % 2 else rubber).append(face)
+            colour = sidewall
+            if band == 2:
+                colour = tread if i % 2 else groove
+            surfaces[colour].append(face)
 
-    obj.mesh(vertices, rubber, (2, (46, 46, 46)))
-    obj.mesh(vertices, ribs, (10, (58, 58, 58)))
     last = (len(profile) - 1) * segments
-    caps = [tuple(reversed(range(segments))), tuple(range(last, last + segments))]
-    obj.mesh(vertices, caps, (3, (153, 158, 162)))
+    surfaces[rim] = [tuple(reversed(range(segments))), tuple(range(last, last + segments))]
+    for colour, faces in surfaces.items():
+        obj.mesh(vertices, faces, (10, colour))
 
 
 def build(stream):
