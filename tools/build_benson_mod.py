@@ -71,7 +71,6 @@ name = "bed"
 origin = [0.0, 1.17, -12.86]
 mass = 1750
 inertia = "shapes"
-damping = {{ linear = 0.04, angular = 0.45 }}
 hull = true
 bears = true
 grains = true
