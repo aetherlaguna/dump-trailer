@@ -66,14 +66,13 @@ shape = [
 
 [[joint]]
 name = "fifth_wheel"
-kind = "gimbal"
+kind = "articulation"
 parent = "tractor"
 child = "trailer_frame"
 at = [0.0, 1.10, -3.75]
 axes = [
-  {{ name = "yaw", axis = [0.0, 1.0, 0.0], min_deg = -72, max_deg = 72 }},
   {{ name = "roll", axis = [0.0, 0.0, 1.0], min_deg = -6, max_deg = 6 }},
-  {{ name = "pitch", axis = [1.0, 0.0, 0.0], min_deg = -15, max_deg = 15 }},
+  {{ name = "yaw", axis = [0.0, 1.0, 0.0], min_deg = -72, max_deg = 72 }},
 ]
 
 [[joint]]
