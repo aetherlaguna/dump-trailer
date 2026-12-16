@@ -37,7 +37,7 @@ def build_package(mods_dir):
         mesh.parent.mkdir(parents=True)
         with mesh.open("wb") as stream:
             native = NativeMesh(stream)
-            build_geometry(native)
+            build_geometry(native, stock=True)
             native.finish()
         (package / "mod.toml").write_text(MANIFEST, encoding="utf-8")
         # On Windows rename fails if the destination already exists.
