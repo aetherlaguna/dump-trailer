@@ -77,6 +77,9 @@ bend = [0.0, 1.02, -1.69]
 top = [0.0, 1.52, -1.69]
 half_width = 1.05
 thickness = 0.04
+chain_eye = [1.07, 1.66, -1.36]
+chain_slack = 0.10
+chain_anchor = { body = "chassis", at = [1.07, 0.72, -0.76] }
 part = "tailgate"
 
 [wheels]
