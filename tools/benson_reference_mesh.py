@@ -1,5 +1,6 @@
 """Build the local Benson conversion from the player's game and I3D archive."""
 
+from collections import defaultdict
 import contextlib
 import inspect
 import io
@@ -15,12 +16,15 @@ from zipfile import ZipFile
 from generate_model import NativeMesh, box
 
 
-FIFTH_WHEEL_Z = -2.45
-TRAILER_SHIFT = (0.0, -0.10, -6.99)
-TRAILER_ORIGIN = (0.0, 0.0, -6.99)
-BED_ORIGIN = (0.0, 1.17, -13.26)
-GATE_ORIGIN = (0.0, 3.73, -13.60)
-TRAILER_AXLES = (-9.71, -10.99)
+FIFTH_WHEEL_Z = -2.05
+TRAILER_SHIFT = (0.0, -0.10, -6.59)
+TRAILER_ORIGIN = (0.0, 0.0, -6.59)
+BED_ORIGIN = (0.0, 1.17, -12.86)
+GATE_ORIGIN = (0.0, 3.73, -13.20)
+TRAILER_AXLES = (-9.31, -10.59)
+HOIST_BASE = (0.0, 1.09, -2.33)
+HOIST_END = (0.0, 3.28, -0.94)
+BARREL_LENGTH = 1.66
 AXLES = (("tractor_front", 0), ("tractor_rear", 0), ("mid", 1), ("rear", 1))
 IDENTITY = tuple(tuple(float(i == j) for j in range(4)) for i in range(4))
 VERTEX = struct.Struct("<6f4B")
@@ -85,6 +89,33 @@ def load_hooklift(game, archive_reader):
     return sdk["read_file"](pack, index["machines/hooklift.mesh"])
 
 
+def components(faces, positions):
+    points = {i: tuple(round(v, 4) for v in positions[i])
+              for i in {index for face in faces for index in face}}
+    parents = {}
+
+    def root(point):
+        parents.setdefault(point, point)
+        while point != parents[point]:
+            parents[point] = parents[parents[point]]
+            point = parents[point]
+        return point
+
+    for face in faces:
+        first = root(points[face[0]])
+        for index in face[1:]:
+            other = root(points[index])
+            if other != first:
+                parents[other] = first
+    groups = defaultdict(list)
+    for face in faces:
+        groups[root(points[face[0]])].append(face)
+    for group in groups.values():
+        bounds = tuple((min(col), max(col))
+                       for col in zip(*(positions[i] for face in group for i in face)))
+        yield group, bounds
+
+
 def add_hooklift(mesh, data):
     magic, version, parts_count, ranges_count, vertices_count, indices_count = struct.unpack_from("<4s5I", data)
     if (magic, version) != (b"DIGM", 2):
@@ -105,7 +136,7 @@ def add_hooklift(mesh, data):
     indices = vertices + vertices_count * VERTEX.size
     ranges = [RANGE.unpack_from(data, table + i * RANGE.size) for i in range(ranges_count)]
 
-    def copy_part(part, *, offset=(0.0, 0.0, 0.0), keep_face=None):
+    def copy_part(part, *, offset=(0.0, 0.0, 0.0), keep_component=None):
         copied = 0
         index = names.index(part)
         matrix = world(index)
@@ -118,10 +149,11 @@ def add_hooklift(mesh, data):
                 fields = VERTEX.unpack_from(data, vertices + (base + vertex) * VERTEX.size)
                 geometry[vertex] = (transform(matrix, fields[:3]),
                                     transform(matrix, fields[3:6], False), fields[6:9])
-            if keep_face is not None:
-                raw = [vertex for start in range(0, len(raw), 3)
-                       if keep_face([geometry[v][0] for v in raw[start:start + 3]])
-                       for vertex in raw[start:start + 3]]
+            if keep_component is not None:
+                faces = [raw[i:i + 3] for i in range(0, len(raw), 3)]
+                positions = {i: fields[0] for i, fields in geometry.items()}
+                raw = [v for group, bounds in components(faces, positions)
+                       if keep_component(group, bounds) for face in group for v in face]
             if not raw:
                 continue
             mapping = {vertex: i for i, vertex in enumerate(dict.fromkeys(raw))}
@@ -134,10 +166,17 @@ def add_hooklift(mesh, data):
             copied += len(raw) // 3
         return copied
 
+    def keep_body(group, bounds):
+        (x0, x1), (y0, y1), (z0, z1) = bounds
+        return not (x0 * x1 > 0 and min(abs(x0), abs(x1)) >= 0.50
+                    and max(abs(x0), abs(x1)) <= 0.90 and 0.98 < y0 < 1.10
+                    and 1.40 < y1 < 1.51 and -4.30 < z0 < -4.15 and -3.90 < z1 < -3.76)
+
     mesh.object("tractor", (0.0, 0.0, 0.0))
+    copy_part("body", keep_component=keep_body)
     for name in names:
-        if name in {"body", "cabin", "wiper_l", "wiper_r", "axle_m",
-                    "wheel_ml", "wheel_mr", "lock"} or name.startswith("cab_"):
+        if name in {"cabin", "wiper_l", "wiper_r", "axle_m",
+                    "wheel_ml", "wheel_mr"} or name.startswith("cab_"):
             copy_part(name)
     box(mesh, (0.0, 1.08, FIFTH_WHEEL_Z), (0.58, 0.08, 0.37), material=(10, (83, 86, 89)))
     mesh.object("cab_seat", transform(world(names.index("cab_seat")), (0.0, 0.0, 0.0)))
@@ -152,20 +191,21 @@ def add_hooklift(mesh, data):
         donor_z = donor_axle[2]
         offset = (0.0, 0.54 - donor_axle[1], z - donor_z)
         mesh.object(f"axle_{axle}", (0.0, 0.54, z))
-        copy_part(f"axle_{stock_axle}", offset=offset)
+        box(mesh, (0.0, 0.54, z), (0.73, 0.056, 0.065), material=(10, (45, 46, 48)))
         for side, x in (("r", -1.03), ("l", 1.03)):
             mesh.object(f"wheel_{axle}_{side}", (x, 0.54, z))
             copy_part(f"wheel_{stock_axle}{side}", offset=offset)
         mesh.object(f"fender_{axle}", (0.0, 0.54, z))
 
-        def keep_fender(points):
-            return (
-                all(0.76 <= abs(x) <= 1.55 and 0.64 <= y <= 1.39
-                    and abs(pz - donor_z) <= 0.76 for x, y, pz in points)
-                and all(p[0] * points[0][0] > 0 for p in points)
-            )
+        def keep_fender(group, bounds):
+            (x0, x1), (_, y1), (z0, z1) = bounds
+            return (len(group) > 500 and x0 * x1 > 0
+                    and 0.50 <= min(abs(x0), abs(x1)) <= 0.68
+                    and 1.25 <= max(abs(x0), abs(x1)) <= 1.35
+                    and 1.22 <= y1 <= 1.34 and 1.20 <= z1 - z0 <= 1.40
+                    and abs((z0 + z1) / 2 - donor_z) < 0.09)
 
-        if not copy_part("body", offset=offset, keep_face=keep_fender):
+        if copy_part("body", offset=offset, keep_component=keep_fender) < 1000:
             raise ValueError(f"Stock fender geometry missing on {axle}")
 
 
@@ -209,7 +249,7 @@ def add_benson(mesh, scene, shapes):
 
     gather(scene, IDENTITY)
     for part_name, pivot, ids in (
-        ("trailer_frame", TRAILER_ORIGIN, (5, 6, 9)),
+        ("trailer_frame", TRAILER_ORIGIN, (5, 9)),
         ("bed", BED_ORIGIN, (17, 34, 37, 38)),
         ("tailgate", GATE_ORIGIN, (50, 51, 52)),
     ):
@@ -232,11 +272,14 @@ def add_benson(mesh, scene, shapes):
                     raise ValueError(f"I3D subset {shape_id} exceeds its index buffer")
                 faces = shape.triangles[subset.first_index // 3:(subset.first_index + subset.num_indices) // 3]
                 if shape_id == 5:
-                    # Remove the landing gear that is baked into the Benson frame.
                     faces = [
-                        face for face in faces
-                        if not all(abs(x) > 0.25 and y < 1.0 and -5.76 < z < -4.65
-                                   for x, y, z in (positions[i] for i in face))
+                        face for group, (_, (y0, y1), (z0, z1)) in components(faces, positions)
+                        if not (
+                            (0.78 < z0 - TRAILER_SHIFT[2] and z1 - TRAILER_SHIFT[2] < 2.03
+                             and y0 < 0.68 and y1 < 1.25)
+                            or (z1 - TRAILER_SHIFT[2] < -5.15 and y1 < 0.81)
+                        )
+                        for face in group
                     ]
                 vertices = {index: i for i, index in enumerate(dict.fromkeys(index for face in faces for index in face))}
                 colour = colours.get(material, (123, 127, 129))
@@ -246,8 +289,41 @@ def add_benson(mesh, scene, shapes):
 
 
 
+def add_hoist(mesh):
+    dark = (10, (46, 48, 49))
+    chrome = (10, (172, 180, 186))
+
+    def cylinder(name, pivot, radius, length, material):
+        mesh.object(name, pivot)
+        segments = 12
+        vertices = [(pivot[0] + radius * math.cos(math.tau * i / segments),
+                     pivot[1] + radius * math.sin(math.tau * i / segments),
+                     pivot[2] + distance)
+                    for distance in (0.0, length) for i in range(segments)]
+        faces = [tuple(reversed(range(segments))), tuple(range(segments, 2 * segments))]
+        for i in range(segments):
+            j = (i + 1) % segments
+            faces.append((i, j, segments + j, segments + i))
+        mesh.mesh(vertices, faces, material)
+
+    mesh.object("hoist_base", HOIST_BASE)
+    box(mesh, HOIST_BASE, (0.17, 0.11, 0.12), material=dark)
+    mesh.object("hoist_end", HOIST_END)
+    box(mesh, HOIST_END, (0.13, 0.09, 0.09), material=dark)
+    cylinder("hoist_barrel", HOIST_BASE, 0.107, BARREL_LENGTH, dark)
+    cylinder("hoist_shaft", HOIST_END, 0.065, 1.18, chrome)
+
+
 def build_reference_model(stream, game, archive_reader, archive, reader_dir):
-    mesh = NativeMesh(stream)
+    mesh = NativeMesh(io.BytesIO())
     add_hooklift(mesh, load_hooklift(game, archive_reader))
     add_benson(mesh, *read_benson(archive, reader_dir))
+    add_hoist(mesh)
     mesh.finish()
+    data = bytearray(mesh.stream.getvalue())
+    indices = {name: i for i, (name, _) in enumerate(mesh.parts)}
+    for child, parent in (("hoist_base", "trailer_frame"), ("hoist_end", "bed")):
+        index, parent_index = indices[child], indices[parent]
+        local = tuple(a - b for a, b in zip(mesh.parts[index][1], mesh.parts[parent_index][1]))
+        struct.pack_into("<i3f", data, 24 + index * PART.size + 32, parent_index, *local)
+    stream.write(data)
