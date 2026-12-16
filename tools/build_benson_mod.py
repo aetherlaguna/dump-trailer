@@ -5,7 +5,7 @@ from pathlib import Path
 from shutil import rmtree
 from uuid import uuid4
 
-from benson_reference_mesh import AXLES, build_reference_model
+from benson_reference_mesh import AXLES, BARREL_LENGTH, build_reference_model
 
 
 MOD_ID = "aetherlaguna_benson"
@@ -16,7 +16,7 @@ MANIFEST = f"""format = 2
 id = "{MOD_ID}"
 name = "{NAME}"
 author = "AetherLaguna"
-version = 3
+version = 4
 
 [[item]]
 id = "{ITEM_ID}"
@@ -45,30 +45,30 @@ shape = [
 
 [[body]]
 name = "fifth_plate"
-origin = [0.0, 1.10, -2.45]
+origin = [0.0, 1.10, -2.05]
 mass = 85
-center_of_mass = [0.0, 1.10, -2.45]
-shape = [{{ box = [0.10, 0.04, 0.10], at = [0.0, 1.10, -2.45] }}]
+center_of_mass = [0.0, 1.10, -2.05]
+shape = [{{ box = [0.10, 0.04, 0.10], at = [0.0, 1.10, -2.05] }}]
 
 [[body]]
 name = "trailer_frame"
-origin = [0.0, 0.0, -6.99]
+origin = [0.0, 0.0, -6.59]
 mass = 2600
-center_of_mass = [0.0, 0.90, -7.50]
+center_of_mass = [0.0, 0.90, -7.10]
 hull = true
 shape = [
-  {{ box = [0.58, 0.15, 5.15], at = [0.0, 0.91, -7.85] }},
-  {{ box = [0.59, 0.06, 0.36], at = [0.0, 1.13, -2.45] }},
+  {{ box = [0.58, 0.15, 5.15], at = [0.0, 0.91, -7.45] }},
+  {{ box = [0.59, 0.06, 0.36], at = [0.0, 1.13, -2.05] }},
 ]
 
 [[body]]
 name = "bed"
-origin = [0.0, 1.17, -13.26]
+origin = [0.0, 1.17, -12.86]
 mass = 1750
 bears = true
 grains = true
 shape = [
-  {{ hopper = {{ floor_half_width = 1.00, rail_half_width = 1.30, floor_y = 1.25, knee_y = 1.60, rail_y = 3.24, front_z = -1.70, chute_z = -13.14, lip_z = -13.52, lip_rise = 0.04, front_lean_deg = 0.0, thickness = 0.045 }} }},
+  {{ hopper = {{ floor_half_width = 1.00, rail_half_width = 1.30, floor_y = 1.25, knee_y = 1.60, rail_y = 3.24, front_z = -1.30, chute_z = -12.74, lip_z = -13.12, lip_rise = 0.04, front_lean_deg = 0.0, thickness = 0.045 }} }},
 ]
 
 [[joint]]
@@ -76,7 +76,7 @@ name = "fifth_wheel"
 kind = "articulation"
 parent = "tractor"
 child = "fifth_plate"
-at = [0.0, 1.10, -2.45]
+at = [0.0, 1.10, -2.05]
 axes = [
   {{ name = "roll", axis = [0.0, 0.0, 1.0], min_deg = -6, max_deg = 6 }},
   {{ name = "yaw", axis = [0.0, 1.0, 0.0], min_deg = -72, max_deg = 72 }},
@@ -87,7 +87,7 @@ name = "fifth_pitch"
 kind = "hinge"
 parent = "fifth_plate"
 child = "trailer_frame"
-at = [0.0, 1.10, -2.45]
+at = [0.0, 1.10, -2.05]
 axis = [1.0, 0.0, 0.0]
 min_deg = -9
 max_deg = 24
@@ -97,7 +97,7 @@ name = "tip"
 kind = "hinge"
 parent = "trailer_frame"
 child = "bed"
-at = [0.0, 1.17, -13.26]
+at = [0.0, 1.17, -12.86]
 axis = [-1.0, 0.0, 0.0]
 min_deg = 0
 max_deg = 48
@@ -192,16 +192,16 @@ sells = true
 name = "tailgate"
 container = "bed"
 part = "tailgate"
-pivot = [0.0, 3.73, -13.60]
-foot = [0.0, 1.42, -13.60]
-bend = [0.0, 1.69, -13.60]
-top = [0.0, 3.64, -13.60]
+pivot = [0.0, 3.73, -13.20]
+foot = [0.0, 1.42, -13.20]
+bend = [0.0, 1.69, -13.20]
+top = [0.0, 3.64, -13.20]
 half_width = 1.28
 thickness = 0.045
 open_deg = 2
-chain_eye = [1.29, 3.85, -12.98]
+chain_eye = [1.29, 3.85, -12.58]
 chain_slack = 0.10
-chain_anchor = {{ body = "trailer_frame", at = [1.29, 1.08, -12.52] }}
+chain_anchor = {{ body = "trailer_frame", at = [1.29, 1.08, -12.12] }}
 
 [wheels]
 radius = 0.54
@@ -240,7 +240,7 @@ mount = "tyre"
 [[axle]]
 name = "trailer_front"
 body = "trailer_frame"
-z = -9.71
+z = -9.31
 y = 0.54
 track = 2.06
 mount = "tyre"
@@ -248,7 +248,7 @@ mount = "tyre"
 [[axle]]
 name = "trailer_rear"
 body = "trailer_frame"
-z = -10.99
+z = -10.59
 y = 0.54
 track = 2.06
 mount = "tyre"
@@ -284,6 +284,13 @@ def build_rig():
                 f'[[rigid_axle]]\npart = "{part}"\n'
                 f'wheels = [{first}, {first + 1}]\nframe = {frame}'
             )
+    blocks.append(f"""[[cylinder]]
+base = "hoist_base"
+end = "hoist_end"
+barrel = "hoist_barrel"
+shaft = "hoist_shaft"
+barrel_length_m = {BARREL_LENGTH}
+pin_axis = [1.0, 0.0, 0.0]""")
     return "\n\n".join(blocks) + "\n"
 
 
