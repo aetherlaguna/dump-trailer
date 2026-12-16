@@ -2,7 +2,8 @@
 
 import argparse
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from shutil import rmtree
+from uuid import uuid4
 
 from generate_model import NativeMesh, build_geometry
 
@@ -27,8 +28,11 @@ replace = 'file = "{MESH_NAME}"'
 def build_package(mods_dir):
     output = mods_dir / MOD_ID
     # Stage alongside the destination so a running loader cannot see half the package.
-    with TemporaryDirectory(prefix=f".{MOD_ID}-", dir=mods_dir.parent) as staging:
-        package = Path(staging) / MOD_ID
+    staging = mods_dir / f".{MOD_ID}-{uuid4().hex}"
+    # Use the mods folder's ACL, without a private Windows tempfile ACL.
+    staging.mkdir()
+    try:
+        package = staging / MOD_ID
         mesh = package / "override" / "machines" / MESH_NAME
         mesh.parent.mkdir(parents=True)
         with mesh.open("wb") as stream:
@@ -38,6 +42,8 @@ def build_package(mods_dir):
         (package / "mod.toml").write_text(MANIFEST, encoding="utf-8")
         # On Windows rename fails if the destination already exists.
         package.rename(output)
+    finally:
+        rmtree(staging)
     return output
 
 
