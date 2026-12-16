@@ -14,7 +14,7 @@ class Obj:
     def object(self, name, origin):
         self.stream.write(f"o {name}\n")
 
-    def mesh(self, vertices, faces):
+    def mesh(self, vertices, faces, material=None):
         for x, y, z in vertices:
             self.stream.write(f"v {x:.6f} {y:.6f} {z:.6f}\n")
         for face in faces:
@@ -33,10 +33,11 @@ class NativeMesh:
     def object(self, name, origin):
         self.parts.append((name, origin))
 
-    def mesh(self, vertices, faces):
+    def mesh(self, vertices, faces, material=None):
         name, origin = self.parts[-1]
-        slot, color = {
+        slot, color = material or {
             "chassis": (3, (95, 101, 104)),
+            "frame": (3, (95, 101, 104)),
             "bed": (0, (255, 255, 255)),
             "tailgate": (0, (255, 255, 255)),
         }.get(name, (2, (51, 51, 51)))
@@ -97,29 +98,38 @@ def box(obj, center, half, *, lean=0.0, skew=0.0):
 
 def wheel(obj, x, z):
     segments = 12
-    # The cylinder axis is X. The centre is 0.43 m above the ground.
+    # Profile from the inner sidewall across the tread to the outer sidewall.
+    profile = ((-0.20, 0.26), (-0.20, 0.36), (-0.14, 0.43),
+               (0.14, 0.43), (0.20, 0.36), (0.20, 0.26))
     vertices = [
-        (x + side, 0.43 + 0.43 * cos(tau * i / segments),
-         z + 0.43 * sin(tau * i / segments))
-        for side in (-0.20, 0.20)
+        (x + side, 0.43 + radius * cos(tau * i / segments),
+         z + radius * sin(tau * i / segments))
+        for side, radius in profile
         for i in range(segments)
     ]
-    faces = [
-        tuple(reversed(range(segments))),
-        tuple(range(segments, 2 * segments)),
-    ]
-    for i in range(segments):
-        following = (i + 1) % segments
-        faces.append((i, following, following + segments, i + segments))
-    obj.mesh(vertices, faces)
+    rubber = []
+    ribs = []
+    for band in range(len(profile) - 1):
+        start = band * segments
+        for i in range(segments):
+            following = (i + 1) % segments
+            face = (start + i, start + following,
+                    start + segments + following, start + segments + i)
+            (ribs if band == 2 and i % 2 else rubber).append(face)
+
+    obj.mesh(vertices, rubber, (2, (46, 46, 46)))
+    obj.mesh(vertices, ribs, (10, (58, 58, 58)))
+    last = (len(profile) - 1) * segments
+    caps = [tuple(reversed(range(segments))), tuple(range(last, last + segments))]
+    obj.mesh(vertices, caps, (3, (153, 158, 162)))
 
 
 def build(stream):
     build_geometry(Obj(stream))
 
 
-def build_geometry(obj):
-    obj.object("chassis", (0.0, 0.0, 0.0))
+def build_geometry(obj, *, stock=False):
+    obj.object("frame" if stock else "chassis", (0.0, 0.0, 0.0))
     for x in (-0.47, 0.47):
         box(obj, (x, 0.72, 0.30), (0.08, 0.10, 2.05))
     for z in (-0.50, 0.50):
@@ -143,7 +153,8 @@ def build_geometry(obj):
 
     for axle, z in (("front", 0.50), ("rear", -0.50)):
         for side, x in (("left", 0.875), ("right", -0.875)):
-            obj.object(f"wheel_{axle}_{side}", (x, 0.43, z))
+            name = f"wheel_{axle[0]}{side[0]}" if stock else f"wheel_{axle}_{side}"
+            obj.object(name, (x, 0.43, z))
             wheel(obj, x, z)
 
 
