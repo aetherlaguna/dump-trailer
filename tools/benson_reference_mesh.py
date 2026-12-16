@@ -12,14 +12,15 @@ from runpy import run_path
 from types import ModuleType
 from zipfile import ZipFile
 
-from generate_model import NativeMesh, box, wheel
+from generate_model import NativeMesh, box
 
 
-TRAILER_SHIFT = (0.0, -0.10, -8.29)
-TRAILER_ORIGIN = (0.0, 0.0, -8.29)
-BED_ORIGIN = (0.0, 1.17, -14.56)
-GATE_ORIGIN = (0.0, 3.73, -14.90)
-TRAILER_AXLES = (-11.01, -12.29)
+FIFTH_WHEEL_Z = -2.45
+TRAILER_SHIFT = (0.0, -0.10, -6.99)
+TRAILER_ORIGIN = (0.0, 0.0, -6.99)
+BED_ORIGIN = (0.0, 1.17, -13.26)
+GATE_ORIGIN = (0.0, 3.73, -13.60)
+TRAILER_AXLES = (-9.71, -10.99)
 AXLES = (("tractor_front", 0), ("tractor_rear", 0), ("mid", 1), ("rear", 1))
 IDENTITY = tuple(tuple(float(i == j) for j in range(4)) for i in range(4))
 VERTEX = struct.Struct("<6f4B")
@@ -104,32 +105,68 @@ def add_hooklift(mesh, data):
     indices = vertices + vertices_count * VERTEX.size
     ranges = [RANGE.unpack_from(data, table + i * RANGE.size) for i in range(ranges_count)]
 
-    def copy_part(part):
+    def copy_part(part, *, offset=(0.0, 0.0, 0.0), keep_face=None):
+        copied = 0
         index = names.index(part)
         matrix = world(index)
         for owner, slot, start, count, base in ranges:
             if owner != index:
                 continue
             raw = struct.unpack_from(f"<{count}I", data, indices + start * 4)
+            geometry = {}
+            for vertex in dict.fromkeys(raw):
+                fields = VERTEX.unpack_from(data, vertices + (base + vertex) * VERTEX.size)
+                geometry[vertex] = (transform(matrix, fields[:3]),
+                                    transform(matrix, fields[3:6], False), fields[6:9])
+            if keep_face is not None:
+                raw = [vertex for start in range(0, len(raw), 3)
+                       if keep_face([geometry[v][0] for v in raw[start:start + 3]])
+                       for vertex in raw[start:start + 3]]
+            if not raw:
+                continue
             mapping = {vertex: i for i, vertex in enumerate(dict.fromkeys(raw))}
             entries = []
             for vertex in mapping:
-                fields = VERTEX.unpack_from(data, vertices + (base + vertex) * VERTEX.size)
-                entries.append((transform(matrix, fields[:3]), transform(matrix, fields[3:6], False), fields[6:9]))
+                point, normal, colour = geometry[vertex]
+                shifted = tuple(a + b for a, b in zip(point, offset))
+                entries.append((shifted, normal, colour))
             emit(mesh, slot, entries, (mapping[index] for index in raw))
+            copied += len(raw) // 3
+        return copied
 
     mesh.object("tractor", (0.0, 0.0, 0.0))
     for name in names:
         if name in {"body", "cabin", "wiper_l", "wiper_r", "axle_m",
                     "wheel_ml", "wheel_mr", "lock"} or name.startswith("cab_"):
             copy_part(name)
-    box(mesh, (0.0, 1.08, -3.75), (0.58, 0.08, 0.37), material=(10, (83, 86, 89)))
+    box(mesh, (0.0, 1.08, FIFTH_WHEEL_Z), (0.58, 0.08, 0.37), material=(10, (83, 86, 89)))
     mesh.object("cab_seat", transform(world(names.index("cab_seat")), (0.0, 0.0, 0.0)))
     for name, source in (("axle_tractor_front", "axle_f"), ("wheel_tractor_front_r", "wheel_fr"),
                          ("wheel_tractor_front_l", "wheel_fl"), ("axle_tractor_rear", "axle_r"),
                          ("wheel_tractor_rear_r", "wheel_rr"), ("wheel_tractor_rear_l", "wheel_rl")):
         mesh.object(name, transform(world(names.index(source)), (0.0, 0.0, 0.0)))
         copy_part(source)
+
+    for axle, stock_axle, z in zip(("mid", "rear"), ("m", "r"), TRAILER_AXLES, strict=True):
+        donor_axle = transform(world(names.index(f"axle_{stock_axle}")), (0.0, 0.0, 0.0))
+        donor_z = donor_axle[2]
+        offset = (0.0, 0.54 - donor_axle[1], z - donor_z)
+        mesh.object(f"axle_{axle}", (0.0, 0.54, z))
+        copy_part(f"axle_{stock_axle}", offset=offset)
+        for side, x in (("r", -1.03), ("l", 1.03)):
+            mesh.object(f"wheel_{axle}_{side}", (x, 0.54, z))
+            copy_part(f"wheel_{stock_axle}{side}", offset=offset)
+        mesh.object(f"fender_{axle}", (0.0, 0.54, z))
+
+        def keep_fender(points):
+            return (
+                all(0.76 <= abs(x) <= 1.55 and 0.64 <= y <= 1.39
+                    and abs(pz - donor_z) <= 0.76 for x, y, pz in points)
+                and all(p[0] * points[0][0] > 0 for p in points)
+            )
+
+        if not copy_part("body", offset=offset, keep_face=keep_fender):
+            raise ValueError(f"Stock fender geometry missing on {axle}")
 
 
 def read_benson(archive, reader_dir):
@@ -194,23 +231,19 @@ def add_benson(mesh, scene, shapes):
                 if subset.first_index + subset.num_indices > len(shape.triangles) * 3:
                     raise ValueError(f"I3D subset {shape_id} exceeds its index buffer")
                 faces = shape.triangles[subset.first_index // 3:(subset.first_index + subset.num_indices) // 3]
+                if shape_id == 5:
+                    # Remove the landing gear that is baked into the Benson frame.
+                    faces = [
+                        face for face in faces
+                        if not all(abs(x) > 0.25 and y < 1.0 and -5.76 < z < -4.65
+                                   for x, y, z in (positions[i] for i in face))
+                    ]
                 vertices = {index: i for i, index in enumerate(dict.fromkeys(index for face in faces for index in face))}
                 colour = colours.get(material, (123, 127, 129))
                 entries = ((positions[i], normals[i], colour) for i in vertices)
                 emit(mesh, 0 if material == 14 else 10, entries,
                      (vertices[i] for face in faces for i in face))
 
-    # The leading Benson axle is shown raised. The rear tandem carries the load.
-    mesh.object("lift_axle", (0.0, 0.70, -9.74))
-    box(mesh, (0.0, 0.70, -9.74), (0.96, 0.055, 0.065), material=(10, (43, 44, 45)))
-    for x in (-0.96, 0.96):
-        wheel(mesh, x, -9.74, hub_y=0.70)
-    for name, z in zip(("mid", "rear"), TRAILER_AXLES, strict=True):
-        mesh.object(f"axle_{name}", (0.0, 0.54, z))
-        box(mesh, (0.0, 0.54, z), (0.96, 0.055, 0.065), material=(10, (43, 44, 45)))
-        for side, x in (("r", -0.96), ("l", 0.96)):
-            mesh.object(f"wheel_{name}_{side}", (x, 0.54, z))
-            wheel(mesh, x, z, hub_y=0.54, radius=0.54)
 
 
 def build_reference_model(stream, game, archive_reader, archive, reader_dir):
