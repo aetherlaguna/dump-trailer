@@ -11,7 +11,7 @@ from generate_model import NativeMesh, build_geometry
 MOD_ID = "aetherlaguna_trailer"
 MANIFEST = """format = 2
 id = "aetherlaguna_trailer"
-name = "AetherLaguna - Basculante"
+name = "dump trailer"
 author = "AetherLaguna"
 version = 1
 
@@ -20,7 +20,7 @@ id = "aetherlaguna_tipper"
 file = "trailer.toml"
 """
 
-TRAILER = """name = "AetherLaguna - Basculante"
+TRAILER = """name = "dump trailer"
 
 [model]
 file = "trailer.mesh"
@@ -62,6 +62,8 @@ max_deg = 50
 [[container]]
 name = "bed"
 body = "bed"
+crown = 0.85
+load_rise = 0.4
 tip = "tip"
 metal = true
 sells = true
