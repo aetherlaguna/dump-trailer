@@ -52,7 +52,7 @@ O DIGM padrão usa RGB por vértice, materiais e iluminação do jogo. Para adap
 
 ## Classe e teste
 
-O jogo registrou o item nativo do AppData como veículo ao adicionar assento, motor e transmissão. O basculante original é registrado por `machines/trailers.toml`, usa a identidade `trailer` e carrega o engate e a hidráulica de `machines/tipping_trailer.toml`. O pacote do Mod Loader redireciona somente `[mesh].file`. Um reboque independente e engatável ainda requer confirmar um mecanismo de registro próprio.
+O jogo registrou o item nativo do AppData como veículo ao adicionar assento, motor e transmissão. O basculante original é registrado por `machines/trailers.toml`, usa a identidade `trailer` e carrega o engate e a hidráulica de `machines/tipping_trailer.toml`. O pacote do Mod Loader redireciona somente `[mesh].file`. No teste local, a receita do mapa solicitou a criação do anexo com o identificador original trailer. O jogo carregou o mapa e recusou especificamente o reboque com a mensagem: site: 'trailer' is a trailer, not in this build; left out. A validação da malha e do TOML não elimina essa restrição da build. Um reboque independente e engatável precisa de suporte à criação dessa classe.
 
 Inspecione o modelo com `py -B dt_mesh.py info caminho.mesh` e valide um pacote nativo com `py -B dt_check.py caminho-do-pacote`. Em jogo, confirme a entrega pela estação e teste engate, rodas, caçamba e tampa. O verificador offline não reproduz esses comportamentos.
 
