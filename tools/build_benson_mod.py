@@ -16,7 +16,7 @@ MANIFEST = f"""format = 2
 id = "{MOD_ID}"
 name = "{NAME}"
 author = "AetherLaguna"
-version = 7
+version = 8
 
 [[item]]
 id = "{ITEM_ID}"
@@ -57,7 +57,9 @@ shape = [{{ box = [0.10, 0.04, 0.10], at = [0.0, 1.10, -2.05] }}]
 name = "trailer_frame"
 origin = [0.0, 0.0, -6.59]
 mass = 2600
-center_of_mass = [0.0, 0.90, -7.10]
+center_of_mass = [0.0, 0.80, -7.10]
+damping = {{ linear = 0.04, angular = 0.48 }}
+solver = {{ velocity_steps = 18, position_steps = 8 }}
 hull = true
 shape = [
   {{ box = [0.58, 0.15, 5.15], at = [0.0, 0.91, -7.45] }},
@@ -68,10 +70,16 @@ shape = [
 name = "bed"
 origin = [0.0, 1.17, -12.86]
 mass = 1750
+inertia = "shapes"
+damping = {{ linear = 0.04, angular = 0.45 }}
+hull = true
 bears = true
 grains = true
 shape = [
-  {{ hopper = {{ floor_half_width = 1.00, rail_half_width = 1.30, floor_y = 1.25, knee_y = 1.60, rail_y = 3.24, front_z = -1.30, chute_z = -12.74, lip_z = -13.12, lip_rise = 0.04, front_lean_deg = 0.0, thickness = 0.045 }} }},
+  {{ hopper = {{ floor_half_width = 0.88, rail_half_width = 1.03, floor_y = 1.28, knee_y = 1.60, rail_y = 3.06, front_z = -1.48, chute_z = -12.72, lip_z = -13.08, lip_rise = 0.04, front_lean_deg = 0.0, thickness = 0.065 }} }},
+  {{ box = [0.07, 0.80, 5.50], at = [1.14, 2.32, -7.05] }},
+  {{ box = [0.07, 0.80, 5.50], at = [-1.14, 2.32, -7.05] }},
+  {{ box = [1.03, 0.78, 0.07], at = [0.0, 2.30, -1.43] }},
 ]
 
 [[joint]]
@@ -105,6 +113,16 @@ axis = [-1.0, 0.0, 0.0]
 min_deg = 0
 max_deg = 48
 
+[[roll_spring]]
+name = "fifth_roll_stability"
+joint = "fifth_wheel.roll"
+body = "tractor"
+axle = "tractor_rear"
+k = 8.0
+from_deg = 0.5
+to_deg = 3.0
+max = 0.28
+
 [[seat]]
 name = "cab"
 body = "tractor"
@@ -135,6 +153,12 @@ kind = "hold"
 key = "Space"
 
 [[control]]
+name = "parking"
+label = "Parking brake"
+kind = "hold"
+key = "B"
+
+[[control]]
 name = "tip"
 label = "Trailer bed"
 kind = "axis"
@@ -154,10 +178,11 @@ engine = "engine"
 axles = ["tractor_front", "tractor_rear"]
 throttle = "throttle.value"
 brake = "brake.value"
+park = "parking.value"
 steer = "steering.value"
 steer_max_deg = 32
 steer_rate = 1.1
-brake_torque = 6200
+brake_torque = 9800
 max_speed = 12.0
 engine_torque = 1250
 torque_curve = [0.65, 1.0, 0.78]
@@ -178,16 +203,17 @@ name = "hoist"
 joint = "tip"
 pump = "pump"
 ask = "tip.value"
-rate_deg = 4.0
+rate_deg = 2.8
 relief = 850000
+inertia = 8200
 load = {{ container = "bed", reach = 5.4 }}
 
 [[container]]
 name = "bed"
 body = "bed"
 tip = "tip"
-crown = 0.75
-load_rise = 0.22
+crown = 0.42
+load_rise = 0.12
 metal = true
 sells = true
 
@@ -216,9 +242,12 @@ suspension_max = 0.1295
 suspension_freq = 2.5
 suspension_damping = 0.6
 tyre_freq = 3.0
-tyre_damping = 0.6
-tyre_pressure = 700
+tyre_damping = 0.9
+tyre_pressure = 490
 friction = 1.0
+longitudinal_friction = 0.95
+lateral_friction = 0.94
+slide_shear = 0.72
 wear = 3
 shear_gain = 3
 rolling_resistance = 0.03
