@@ -22,8 +22,8 @@ TRAILER_ORIGIN = (0.0, 0.0, -6.59)
 BED_ORIGIN = (0.0, 1.17, -12.86)
 GATE_ORIGIN = (0.0, 3.73, -13.20)
 REAR_MODULE_OFFSET = (0.0, 0.0, -8.44)
-HOIST_BASE = (0.0, 1.09, -2.33)
-HOIST_END = (0.0, 3.28, -0.94)
+HOIST_BASE = (0.0, 1.12, -2.04)
+HOIST_END = (0.0, 3.02, -0.53)
 HOIST_STAGE_COUNT = 5
 AXLES = (("tractor_front", 0), ("tractor_rear", 0), ("mid", 1), ("rear", 1))
 IDENTITY = tuple(tuple(float(i == j) for j in range(4)) for i in range(4))
@@ -330,7 +330,7 @@ def add_hoist(mesh, archive):
         mesh.object(f"{name}_axis", (pivot[0] - 0.10, pivot[1], pivot[2]))
         parents[f"{name}_axis"] = name
 
-    def component(name, donor, pivot, parent, angle, centered=False):
+    def component(name, donor, pivot, parent, angle, travel=None):
         mesh.object(name, pivot)
         parents[name] = parent
         angles[name] = angle
@@ -346,8 +346,9 @@ def add_hoist(mesh, archive):
             zmax = max(v[2] for v in fields)
             entries = []
             for x, y, z, *normal_colour in fields:
-                if centered:
-                    z = 2.32 * (z - (zmin + zmax) / 2) / (zmax - zmin)
+                if travel:
+                    low, high = travel
+                    z = low + (high - low) * (z - zmin) / (zmax - zmin)
                 position = (x + pivot[0], y + pivot[1], z + pivot[2])
                 entries.append((position, normal_colour[:3], normal_colour[3:6]))
             emit(mesh, slot, entries, (mapping[index] for index in raw))
@@ -355,6 +356,7 @@ def add_hoist(mesh, archive):
 
     component("hoist_barrel", "hoist_lo", HOIST_BASE, "trailer_frame", -lean)
     component("hoist_shaft", "hoist_hi", HOIST_END, "bed", math.pi - lean)
+    rest_length = math.dist(HOIST_BASE, HOIST_END)
     for index in range(1, HOIST_STAGE_COUNT + 1):
         fraction = index / (HOIST_STAGE_COUNT + 1)
         rocker = f"hoist_rocker_{index}"
@@ -364,7 +366,11 @@ def add_hoist(mesh, archive):
         parents[rocker] = "trailer_frame"
         axis_marker(rocker, pivot)
         donor = f"hoist_s{min(3, (index + 1) // 2)}"
-        component(f"hoist_stage_{index}", donor, stage, rocker, -lean, centered=True)
+        overlap = 1.03
+        near_base = min(overlap, fraction * rest_length - 0.08)
+        near_end = min(overlap, (1 - fraction) * rest_length - 0.08)
+        component(f"hoist_stage_{index}", donor, stage, rocker, -lean,
+                  travel=(-near_base, near_end))
     return parents, angles
 
 
