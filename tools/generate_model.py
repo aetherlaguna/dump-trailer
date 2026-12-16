@@ -36,11 +36,11 @@ class NativeMesh:
     def mesh(self, vertices, faces, material=None):
         name, origin = self.parts[-1]
         slot, color = material or {
-            "chassis": (3, (95, 101, 104)),
-            "frame": (3, (95, 101, 104)),
-            "axle_front": (3, (95, 101, 104)),
-            "axle_rear": (3, (95, 101, 104)),
-            "jack_leg": (3, (95, 101, 104)),
+            "chassis": (10, (32, 33, 35)),
+            "frame": (10, (32, 33, 35)),
+            "axle_front": (10, (32, 33, 35)),
+            "axle_rear": (10, (32, 33, 35)),
+            "jack_leg": (10, (32, 33, 35)),
             "bed": (0, (255, 255, 255)),
             "tailgate": (0, (255, 255, 255)),
         }.get(name, (2, (51, 51, 51)))
@@ -83,7 +83,7 @@ class NativeMesh:
         paint_areas = [0 if slot == 0 else -1 for _, slot, _, _, _ in self.ranges]
         self.stream.write(struct.pack(f"<{len(paint_areas)}i", *paint_areas))
 
-def box(obj, center, half, *, lean=0.0, skew=0.0):
+def box(obj, center, half, *, lean=0.0, skew=0.0, material=None):
     x, y, z = center
     dx, dy, dz = half
     corners = [
@@ -97,7 +97,7 @@ def box(obj, center, half, *, lean=0.0, skew=0.0):
     obj.mesh(corners, [
         (3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4),
         (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7),
-    ])
+    ], material)
 
 def wheel(obj, x, z):
     segments = 12
@@ -181,15 +181,24 @@ def build_geometry(obj, *, stock=False):
     box(obj, (0.0, 0.32, 3.55), (0.07, 0.23, 0.07))
 
     obj.object("bed", (0.0, 0.86, -1.70))
-    box(obj, (0.0, 0.90, 0.45), (1.05, 0.02, 2.10))
+    # Translate the GD4-20HS I3D orange, dark steel and scratched metal to DIGM RGB.
+    bed_orange = (0, (255, 174, 93))
+    worn_steel = (10, (108, 105, 96))
+    box(obj, (0.0, 0.90, 0.45), (1.05, 0.02, 2.10), material=worn_steel)
     # Flared side sheets and rolled top rails, without textured rivets or decals.
     for side in (-1, 1):
         box(obj, (side * 1.0, 1.22, 0.45), (0.025, 0.30, 2.10), lean=side * 0.13)
-        box(obj, (side * 1.04, 1.51, 0.45), (0.035, 0.025, 2.10))
+        box(obj, (side * 1.04, 1.51, 0.45), (0.035, 0.025, 2.10), material=bed_orange)
+        for rib_z in (-1.0, 0.2, 1.4):
+            box(obj, (side * 1.028, 1.22, rib_z), (0.018, 0.27, 0.028),
+                lean=side * 0.13, material=bed_orange)
     box(obj, (0.0, 1.22, 2.53), (1.01, 0.30, 0.02))
 
     obj.object("tailgate", (0.0, 1.54, -1.69))
     box(obj, (0.0, 1.22, -1.69), (1.05, 0.30, 0.02))
+    box(obj, (0.0, 0.91, -1.70), (1.04, 0.025, 0.035), material=worn_steel)
+    for x in (-0.91, 0.91):
+        box(obj, (x, 0.98, -1.725), (0.065, 0.025, 0.008), material=(10, (191, 32, 25)))
 
     for axle, z in (("front", 0.50), ("rear", -0.50)):
         if not stock:
