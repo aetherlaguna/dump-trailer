@@ -37,8 +37,8 @@ class NativeMesh:
         name, origin = self.parts[-1]
         slot, color = {
             "chassis": (3, (95, 101, 104)),
-            "bed": (10, (194, 115, 44)),
-            "tailgate": (10, (194, 115, 44)),
+            "bed": (0, (255, 255, 255)),
+            "tailgate": (0, (255, 255, 255)),
         }.get(name, (2, (51, 51, 51)))
         vertex_start = len(self.vertices) // 28
         index_start = len(self.indices) // 4
@@ -72,8 +72,9 @@ class NativeMesh:
             self.stream.write(struct.pack("<5I", *mesh_range))
         self.stream.write(self.vertices)
         self.stream.write(self.indices)
-        self.stream.write(struct.pack("<I", 0))
-        self.stream.write(struct.pack(f"<{len(self.ranges)}i", *([-1] * len(self.ranges))))
+        self.stream.write(struct.pack("<I32s", 1, b"bed"))
+        paint_areas = [0 if slot == 0 else -1 for _, slot, _, _, _ in self.ranges]
+        self.stream.write(struct.pack(f"<{len(paint_areas)}i", *paint_areas))
 
 def box(obj, center, half):
     x, y, z = center
