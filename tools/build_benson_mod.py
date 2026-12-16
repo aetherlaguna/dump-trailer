@@ -71,7 +71,6 @@ name = "bed"
 origin = [0.0, 1.17, -12.86]
 mass = 1750
 inertia = "shapes"
-hull = true
 bears = true
 grains = true
 shape = [
