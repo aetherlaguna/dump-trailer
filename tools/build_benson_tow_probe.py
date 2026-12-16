@@ -55,7 +55,7 @@ def build_mesh(crusher, benson):
     indices = bytearray()
 
     def copy_mesh_range(row, part_id, slot, source_vertices, source_indices, origin,
-                        recolour=False, selected=None, fit_body=False):
+                        recolour=False, selected=None, fit_body=False, colour=None):
         _, _, start, count, base = row
         source = selected if selected is not None else struct.unpack_from(f"<{count}I", source_indices, start * 4)
         count = len(source)
@@ -63,7 +63,9 @@ def build_mesh(crusher, benson):
         ranges.append((part_id, slot, len(indices) // 4, count, len(vertices) // VERTEX.size))
         for i in unique:
             x, y, z, nx, ny, nz, r, g, b, alpha = VERTEX.unpack_from(source_vertices, (base + i) * VERTEX.size)
-            if recolour:
+            if colour is not None:
+                r, g, b = colour
+            elif recolour:
                 r, g, b = tuple(round(c * factor) for c, factor in zip((r, g, b), (0.72, 0.74, 0.76)))
             z += origin[2]
             if fit_body and z > 0.78:
@@ -87,9 +89,25 @@ def build_mesh(crusher, benson):
             raise ValueError("Expected root Benson body parts")
         _, _, x, y, z, *_ = part
         slot = 10 if row[1] == 0 else row[1]
-        copy_mesh_range(row, 0, slot, custom_vertices, custom_indices,
-                        (x, y + shift_y, z + shift_z), recolour=row[1] == 0, fit_body=True)
+        selected = None
+        if part_name(part) == "hooklift_rear_module":
+            _, _, start, count, base = row
+            raw = struct.unpack_from(f"<{count}I", custom_indices, start * 4)
+            positions = {i: VERTEX.unpack_from(custom_vertices, (base + i) * VERTEX.size)[:3]
+                         for i in set(raw)}
+            faces = [raw[i:i + 3] for i in range(0, count, 3)]
+            selected = [
+                index for group, ((x0, x1), (y0, y1), (z0, z1)) in components(faces, positions)
+                if not (len(group) > 6000 and -0.23 <= x0 < 0 < x1 <= 0.23
+                        and 0.30 <= y0 < y1 <= 0.92 and z0 < -6.3 and z1 < -5.6)
+                for face in group for index in face
+            ]
+        if selected is None or selected:
+            copy_mesh_range(row, 0, slot, custom_vertices, custom_indices,
+                            (x, y + shift_y, z + shift_z), recolour=row[1] == 0,
+                            selected=selected, fit_body=True)
     drawbar_triangles = 0
+    eye_triangles = 0
     for row in stock_ranges:
         owner, slot, start, count, base = row
         if part_name(stock_parts[owner]) in STOCK_PARTS:
@@ -102,17 +120,22 @@ def build_mesh(crusher, benson):
         positions = {i: VERTEX.unpack_from(stock_vertices, (base + i) * VERTEX.size)[:3]
                      for i in set(raw)}
         faces = [raw[i:i + 3] for i in range(0, count, 3)]
-        selected = []
+        selected, eye = [], []
         for group, ((x0, x1), (y0, y1), (z0, z1)) in components(faces, positions):
             if (-0.65 <= x0 <= x1 <= 0.65 and 0.93 <= y0 <= y1 <= 1.15
                     and 2.80 <= z0 <= z1 <= 5.42 and z1 >= 4.9):
-                selected.extend(index for face in group for index in face)
+                target = eye if z0 >= 5.20 else selected
+                target.extend(index for face in group for index in face)
         if selected:
             drawbar_triangles += len(selected) // 3
             copy_mesh_range(row, 0, slot, stock_vertices, stock_indices, (0.0, 0.0, 0.0),
                             selected=selected)
-    if drawbar_triangles < 500:
-        raise ValueError("Stock crusher drawbar geometry was not found")
+        if eye:
+            eye_triangles += len(eye) // 3
+            copy_mesh_range(row, 0, 10, stock_vertices, stock_indices, (0.0, 0.0, 0.0),
+                            selected=eye, colour=(232, 176, 23))
+    if drawbar_triangles < 400 or eye_triangles < 150:
+        raise ValueError("Stock crusher drawbar or eye geometry was not found")
 
     # Empty stock nodes remain available for references from the native crusher rig.
     return b"".join((
@@ -129,7 +152,7 @@ def build_manifest(crusher_toml, portuguese):
         ("lang/pt-BR.toml", 'to = "Britador sobre rodas"', 'to = "Benson - Teste de reboque"'),
     ]
     manifest = f"""name = "Benson - Teste de reboque"
-version = "0.3.0"
+version = "0.4.0"
 author = "AetherLaguna"
 description = "Temporary Benson model on the stock towable crusher"
 loader = "4.0"
