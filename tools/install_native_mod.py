@@ -27,6 +27,9 @@ file = "trailer.mesh"
 rig = "trailer_rig.toml"
 frames = [{ body = "chassis" }, { tailgate = "tailgate" }]
 
+[model.paint]
+bed = [0.76, 0.45, 0.17]
+
 [[body]]
 name = "chassis"
 part = "chassis"
