@@ -5,7 +5,7 @@ from pathlib import Path
 from shutil import rmtree
 from uuid import uuid4
 
-from benson_reference_mesh import AXLES, BARREL_LENGTH, build_reference_model
+from benson_reference_mesh import AXLES, BED_ORIGIN, HOIST_BASE, HOIST_END, HOIST_STAGE_COUNT, build_reference_model
 
 
 MOD_ID = "aetherlaguna_benson"
@@ -16,7 +16,7 @@ MANIFEST = f"""format = 2
 id = "{MOD_ID}"
 name = "{NAME}"
 author = "AetherLaguna"
-version = 6
+version = 7
 
 [[item]]
 id = "{ITEM_ID}"
@@ -24,6 +24,9 @@ file = "benson.toml"
 """
 
 MACHINE = f"""name = "{NAME}"
+
+[scripts]
+render = "benson_render.luau"
 
 [model]
 file = "benson.mesh"
@@ -284,14 +287,55 @@ def build_rig():
             f'[[rigid_axle]]\npart = "axle_{axle}"\n'
             f'wheels = [{first}, {first + 1}]\nframe = {frame}'
         )
-    blocks.append(f"""[[cylinder]]
-base = "hoist_base"
-end = "hoist_end"
-barrel = "hoist_barrel"
-shaft = "hoist_shaft"
-barrel_length_m = {BARREL_LENGTH}
-pin_axis = [1.0, 0.0, 0.0]""")
     return "\n\n".join(blocks) + "\n"
+
+
+def build_render():
+    _, base_y, base_z = HOIST_BASE
+    _, tip_y, tip_z = BED_ORIGIN
+    _, end_y, end_z = HOIST_END
+    return f"""-- Original mounting positions in the frame's rest coordinates.
+local BASE_Y, BASE_Z = {base_y}, {base_z}
+local TIP_Y, TIP_Z = {tip_y}, {tip_z}
+local END_Y, END_Z = {end_y - tip_y:.6f}, {end_z - tip_z:.6f}
+local HOIST_STAGES = {HOIST_STAGE_COUNT}
+local barrel = machine.part("hoist_barrel")
+local shaft = machine.part("hoist_shaft")
+local tractor = machine.body("tractor")
+local tagRight = machine.part("wheel_tractor_tag_r")
+local tagLeft = machine.part("wheel_tractor_tag_l")
+local tagAngle = 0
+local rockers, stages = {{}}, {{}}
+for i = 1, HOIST_STAGES do
+    rockers[i] = machine.part("hoist_rocker_" .. i)
+    stages[i] = machine.part("hoist_stage_" .. i)
+end
+
+local function cylinderAngle(tip)
+    local angle = math.rad(tip)
+    local y = TIP_Y + END_Y * math.cos(angle) + END_Z * math.sin(angle)
+    local z = TIP_Z - END_Y * math.sin(angle) + END_Z * math.cos(angle)
+    return math.deg(math.atan2(y - BASE_Y, z - BASE_Z))
+end
+
+local rest = cylinderAngle(0)
+function render(dt)
+    local tip = machine.joint("tip")
+    local lean = cylinderAngle(tip) - rest
+    barrel:turn(lean)
+    shaft:turn(lean - tip)
+    for i = 1, HOIST_STAGES do
+        rockers[i]:turn(tip)
+        stages[i]:turn(lean - tip)
+    end
+
+    -- The format has two physical running lines; this fifth axle is visual.
+    local velocity = vector.dot(tractor:velocity(), tractor:forward())
+    tagAngle = (tagAngle + math.deg(velocity * dt / 0.54)) % 360
+    tagRight:turn(tagAngle)
+    tagLeft:turn(tagAngle)
+end
+"""
 
 
 def install(mods_dir, game, archive_reader, archive, reader_dir, dump_archive):
@@ -302,7 +346,8 @@ def install(mods_dir, game, archive_reader, archive, reader_dir, dump_archive):
     staging.mkdir()
     try:
         for name, data in (
-            ("mod.toml", MANIFEST), ("benson.toml", MACHINE), ("benson_rig.toml", build_rig())
+            ("mod.toml", MANIFEST), ("benson.toml", MACHINE),
+            ("benson_rig.toml", build_rig()), ("benson_render.luau", build_render())
         ):
             (staging / name).write_text(data, encoding="utf-8")
         with (staging / "benson.mesh").open("wb") as stream:
