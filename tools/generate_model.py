@@ -38,6 +38,9 @@ class NativeMesh:
         slot, color = material or {
             "chassis": (3, (95, 101, 104)),
             "frame": (3, (95, 101, 104)),
+            "axle_front": (3, (95, 101, 104)),
+            "axle_rear": (3, (95, 101, 104)),
+            "jack_leg": (3, (95, 101, 104)),
             "bed": (0, (255, 255, 255)),
             "tailgate": (0, (255, 255, 255)),
         }.get(name, (2, (51, 51, 51)))
@@ -155,6 +158,12 @@ def build(stream):
     build_geometry(Obj(stream))
 
 
+def axle_beam(obj, z):
+    box(obj, (0.0, 0.43, z), (0.875, 0.052, 0.055))
+    for x in (-0.47, 0.47):
+        box(obj, (x, 0.52, z), (0.07, 0.09, 0.07))
+
+
 def build_geometry(obj, *, stock=False):
     obj.object("frame" if stock else "chassis", (0.0, 0.0, 0.0))
     for x in (-0.47, 0.47):
@@ -164,8 +173,12 @@ def build_geometry(obj, *, stock=False):
     # The A-frame drawbar narrows toward the stock coupling eye.
     for side in (-1, 1):
         box(obj, (side * 0.25, 0.62, 3.10), (0.06, 0.06, 0.90), skew=-side * 0.24)
-    box(obj, (0.0, 0.32, 3.55), (0.07, 0.23, 0.07))
     box(obj, (0.0, 0.55, 4.05), (0.12, 0.04, 0.12))
+    if stock:
+        for z in (0.50, -0.50):
+            axle_beam(obj, z)
+        obj.object("jack_leg", (0.0, 0.33, 3.55))
+    box(obj, (0.0, 0.32, 3.55), (0.07, 0.23, 0.07))
 
     obj.object("bed", (0.0, 0.86, -1.70))
     box(obj, (0.0, 0.90, 0.45), (1.05, 0.02, 2.10))
@@ -179,6 +192,9 @@ def build_geometry(obj, *, stock=False):
     box(obj, (0.0, 1.22, -1.69), (1.05, 0.30, 0.02))
 
     for axle, z in (("front", 0.50), ("rear", -0.50)):
+        if not stock:
+            obj.object(f"axle_{axle}", (0.0, 0.43, z))
+            axle_beam(obj, z)
         for side, x in (("left", 0.875), ("right", -0.875)):
             name = f"wheel_{axle[0]}{side[0]}" if stock else f"wheel_{axle}_{side}"
             obj.object(name, (x, 0.43, z))
