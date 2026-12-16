@@ -3,9 +3,9 @@ import argparse
 import math
 from pathlib import Path
 import re
-from shutil import copy2
+from shutil import copy2, rmtree
 import struct
-from tempfile import TemporaryDirectory
+from uuid import uuid4
 import tomllib
 
 from build_benson_tow_probe import PART, RANGE, VERTEX, mesh_sections, part_name
@@ -159,9 +159,9 @@ def install(donor, mods):
     assert {wheel["wheel"] for wheel in wheels} == set(range(8))
     assert {wheel["part"] for wheel in wheels} <= parts
     assert tomllib.loads(walk)["hull"]
-    with TemporaryDirectory(prefix="long-hood-8x4-", dir=mods.parent) as temp:
-        stage = Path(temp) / MOD_ID
-        stage.mkdir()
+    stage = mods / f".{MOD_ID}-{uuid4().hex}"
+    stage.mkdir()
+    try:
         for path in donor.iterdir():
             if path.suffix.lower() in (".wav", ".jpg") or path.name in ("cab.luau", "safety.luau"):
                 copy2(path, stage / path.name)
@@ -184,6 +184,9 @@ file = "{STEM}.toml"
         }.items():
             (stage / filename).write_text(contents, encoding="utf-8")
         stage.rename(target)
+    finally:
+        if stage.exists():
+            rmtree(stage)
     return target
 
 
