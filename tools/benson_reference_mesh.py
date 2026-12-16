@@ -21,7 +21,7 @@ TRAILER_SHIFT = (0.0, -0.10, -6.59)
 TRAILER_ORIGIN = (0.0, 0.0, -6.59)
 BED_ORIGIN = (0.0, 1.17, -12.86)
 GATE_ORIGIN = (0.0, 3.73, -13.20)
-TRAILER_AXLES = (-9.31, -10.59)
+REAR_MODULE_OFFSET = (0.0, 0.0, -8.44)
 HOIST_BASE = (0.0, 1.09, -2.33)
 HOIST_END = (0.0, 3.28, -0.94)
 BARREL_LENGTH = 1.66
@@ -136,7 +136,7 @@ def add_hooklift(mesh, data):
     indices = vertices + vertices_count * VERTEX.size
     ranges = [RANGE.unpack_from(data, table + i * RANGE.size) for i in range(ranges_count)]
 
-    def copy_part(part, *, offset=(0.0, 0.0, 0.0), keep_component=None):
+    def copy_part(part, *, offset=(0.0, 0.0, 0.0), keep_component=None, keep_face=None):
         copied = 0
         index = names.index(part)
         matrix = world(index)
@@ -154,6 +154,9 @@ def add_hooklift(mesh, data):
                 positions = {i: fields[0] for i, fields in geometry.items()}
                 raw = [v for group, bounds in components(faces, positions)
                        if keep_component(group, bounds) for face in group for v in face]
+            if keep_face is not None:
+                faces = [raw[i:i + 3] for i in range(0, len(raw), 3)]
+                raw = [i for face in faces if keep_face([geometry[j][0] for j in face]) for i in face]
             if not raw:
                 continue
             mapping = {vertex: i for i, vertex in enumerate(dict.fromkeys(raw))}
@@ -186,27 +189,26 @@ def add_hooklift(mesh, data):
         mesh.object(name, transform(world(names.index(source)), (0.0, 0.0, 0.0)))
         copy_part(source)
 
-    for axle, stock_axle, z in zip(("mid", "rear"), ("m", "r"), TRAILER_AXLES, strict=True):
-        donor_axle = transform(world(names.index(f"axle_{stock_axle}")), (0.0, 0.0, 0.0))
-        donor_z = donor_axle[2]
-        offset = (0.0, 0.54 - donor_axle[1], z - donor_z)
-        mesh.object(f"axle_{axle}", (0.0, 0.54, z))
-        box(mesh, (0.0, 0.54, z), (0.73, 0.056, 0.065), material=(10, (45, 46, 48)))
-        for side, x in (("r", -1.03), ("l", 1.03)):
-            mesh.object(f"wheel_{axle}_{side}", (x, 0.54, z))
-            copy_part(f"wheel_{stock_axle}{side}", offset=offset)
-        mesh.object(f"fender_{axle}", (0.0, 0.54, z))
+    def rear_clip(points):
+        return all(z <= -1.15 and y <= 1.48 for _, y, z in points)
 
-        def keep_fender(group, bounds):
-            (x0, x1), (_, y1), (z0, z1) = bounds
-            return (len(group) > 500 and x0 * x1 > 0
-                    and 0.50 <= min(abs(x0), abs(x1)) <= 0.68
-                    and 1.25 <= max(abs(x0), abs(x1)) <= 1.35
-                    and 1.22 <= y1 <= 1.34 and 1.20 <= z1 - z0 <= 1.40
-                    and abs((z0 + z1) / 2 - donor_z) < 0.09)
+    # Keep the stock rear carrier, wheel arches and bumper together.
+    mesh.object("hooklift_rear_module", TRAILER_ORIGIN)
+    triangles = copy_part("body", offset=REAR_MODULE_OFFSET,
+                          keep_component=keep_body, keep_face=rear_clip)
+    if triangles < 3000:
+        raise ValueError("Hooklift rear carrier geometry is incomplete")
+    for name in ("link_m_bogie_l", "link_m_bogie_r", "link_r_bogie_l", "link_r_bogie_r"):
+        copy_part(name, offset=REAR_MODULE_OFFSET)
 
-        if copy_part("body", offset=offset, keep_component=keep_fender) < 1000:
-            raise ValueError(f"Stock fender geometry missing on {axle}")
+    for axle, stock_axle in (("mid", "m"), ("rear", "r")):
+        for name, donor in ((f"axle_{axle}", f"axle_{stock_axle}"),
+                            (f"wheel_{axle}_r", f"wheel_{stock_axle}r"),
+                            (f"wheel_{axle}_l", f"wheel_{stock_axle}l")):
+            pivot = transform(world(names.index(donor)), (0.0, 0.0, 0.0))
+            mesh.object(name, tuple(a + b for a, b in zip(pivot, REAR_MODULE_OFFSET)))
+            copy_part(donor, offset=REAR_MODULE_OFFSET)
+
 
 
 def read_benson(archive, reader_dir):
@@ -280,6 +282,7 @@ def add_benson(mesh, scene, shapes):
                             or (z1 - TRAILER_SHIFT[2] < -5.15 and y1 < 0.81)
                         )
                         for face in group
+                        if not all(positions[i][2] < -9.55 and positions[i][1] < 1.06 for i in face)
                     ]
                 vertices = {index: i for i, index in enumerate(dict.fromkeys(index for face in faces for index in face))}
                 colour = colours.get(material, (123, 127, 129))
@@ -314,11 +317,35 @@ def add_hoist(mesh):
     cylinder("hoist_shaft", HOIST_END, 0.065, 1.18, chrome)
 
 
+def compact_ranges(mesh):
+    """Merge byte-identical vertices within each part and material range."""
+    vertices = bytearray()
+    indices = bytearray()
+    ranges = []
+    for part, slot, start, count, base in mesh.ranges:
+        new_start = len(indices) // 4
+        new_base = len(vertices) // VERTEX.size
+        unique = {}
+        old_index_to_new = {}
+        for (index,) in struct.iter_unpack("<I", mesh.indices[start * 4:(start + count) * 4]):
+            if index not in old_index_to_new:
+                offset = (base + index) * VERTEX.size
+                vertex = bytes(mesh.vertices[offset:offset + VERTEX.size])
+                if vertex not in unique:
+                    unique[vertex] = len(unique)
+                    vertices.extend(vertex)
+                old_index_to_new[index] = unique[vertex]
+            indices.extend(struct.pack("<I", old_index_to_new[index]))
+        ranges.append((part, slot, new_start, count, new_base))
+    mesh.vertices, mesh.indices, mesh.ranges = vertices, indices, ranges
+
+
 def build_reference_model(stream, game, archive_reader, archive, reader_dir):
     mesh = NativeMesh(io.BytesIO())
     add_hooklift(mesh, load_hooklift(game, archive_reader))
     add_benson(mesh, *read_benson(archive, reader_dir))
     add_hoist(mesh)
+    compact_ranges(mesh)
     mesh.finish()
     data = bytearray(mesh.stream.getvalue())
     indices = {name: i for i, (name, _) in enumerate(mesh.parts)}
