@@ -24,7 +24,7 @@ GATE_ORIGIN = (0.0, 3.73, -13.20)
 REAR_MODULE_OFFSET = (0.0, 0.0, -8.44)
 HOIST_BASE = (0.0, 1.09, -2.33)
 HOIST_END = (0.0, 3.28, -0.94)
-BARREL_LENGTH = 1.66
+BARREL_LENGTH = 1.55
 AXLES = (("tractor_front", 0), ("tractor_rear", 0), ("mid", 1), ("rear", 1))
 IDENTITY = tuple(tuple(float(i == j) for j in range(4)) for i in range(4))
 VERTEX = struct.Struct("<6f4B")
@@ -171,9 +171,15 @@ def add_hooklift(mesh, data):
 
     def keep_body(group, bounds):
         (x0, x1), (y0, y1), (z0, z1) = bounds
-        return not (x0 * x1 > 0 and min(abs(x0), abs(x1)) >= 0.50
-                    and max(abs(x0), abs(x1)) <= 0.90 and 0.98 < y0 < 1.10
-                    and 1.40 < y1 < 1.51 and -4.30 < z0 < -4.15 and -3.90 < z1 < -3.76)
+        roller = (x0 * x1 > 0 and min(abs(x0), abs(x1)) >= 0.50
+                  and max(abs(x0), abs(x1)) <= 0.90 and 0.98 < y0 < 1.10
+                  and 1.40 < y1 < 1.51 and -4.30 < z0 < -4.15 and -3.90 < z1 < -3.76)
+        roll_on_rail = (len(group) == 108 and x0 * x1 > 0
+                        and 0.35 < min(abs(x0), abs(x1)) < 0.40
+                        and 0.47 < max(abs(x0), abs(x1)) < 0.51
+                        and 0.98 < y0 < 1.08 and 1.29 < y1 < 1.36
+                        and z0 < -4.0 and z1 > 1.4)
+        return not (roller or roll_on_rail)
 
     mesh.object("tractor", (0.0, 0.0, 0.0))
     copy_part("body", keep_component=keep_body)
@@ -181,6 +187,8 @@ def add_hooklift(mesh, data):
         if name in {"cabin", "wiper_l", "wiper_r", "axle_m",
                     "wheel_ml", "wheel_mr"} or name.startswith("cab_"):
             copy_part(name)
+    for x in (-0.45, 0.45):
+        box(mesh, (x, 0.98, FIFTH_WHEEL_Z), (0.09, 0.055, 0.65), material=(10, (60, 62, 65)))
     box(mesh, (0.0, 1.08, FIFTH_WHEEL_Z), (0.58, 0.08, 0.37), material=(10, (83, 86, 89)))
     mesh.object("cab_seat", transform(world(names.index("cab_seat")), (0.0, 0.0, 0.0)))
     for name, source in (("axle_tractor_front", "axle_f"), ("wheel_tractor_front_r", "wheel_fr"),
@@ -292,29 +300,37 @@ def add_benson(mesh, scene, shapes):
 
 
 
-def add_hoist(mesh):
-    dark = (10, (46, 48, 49))
-    chrome = (10, (172, 180, 186))
+def add_hoist(mesh, archive):
+    with ZipFile(archive) as zip_file:
+        data = zip_file.read("mods/dump_truck/official/dump_truck/hooklift_d379.mesh")
+    magic, version, part_count, range_count, vertex_count, _ = struct.unpack_from("<4s5I", data)
+    if (magic, version) != (b"DIGM", 2):
+        raise ValueError("Expected the Long-hood Dump Truck DIGM v2 mesh")
 
-    def cylinder(name, pivot, radius, length, material):
-        mesh.object(name, pivot)
-        segments = 12
-        vertices = [(pivot[0] + radius * math.cos(math.tau * i / segments),
-                     pivot[1] + radius * math.sin(math.tau * i / segments),
-                     pivot[2] + distance)
-                    for distance in (0.0, length) for i in range(segments)]
-        faces = [tuple(reversed(range(segments))), tuple(range(segments, 2 * segments))]
-        for i in range(segments):
-            j = (i + 1) % segments
-            faces.append((i, j, segments + j, segments + i))
-        mesh.mesh(vertices, faces, material)
+    names = [PART.unpack_from(data, 24 + i * PART.size)[0].rstrip(b"\0").decode("ascii")
+             for i in range(part_count)]
+    range_start = 24 + part_count * PART.size
+    vertex_start = range_start + range_count * RANGE.size
+    index_start = vertex_start + vertex_count * VERTEX.size
+    ranges = [RANGE.unpack_from(data, range_start + i * RANGE.size) for i in range(range_count)]
 
     mesh.object("hoist_base", HOIST_BASE)
-    box(mesh, HOIST_BASE, (0.17, 0.11, 0.12), material=dark)
     mesh.object("hoist_end", HOIST_END)
-    box(mesh, HOIST_END, (0.13, 0.09, 0.09), material=dark)
-    cylinder("hoist_barrel", HOIST_BASE, 0.107, BARREL_LENGTH, dark)
-    cylinder("hoist_shaft", HOIST_END, 0.065, 1.18, chrome)
+    for name, donor, pivot in (("hoist_barrel", "hoist_lo", HOIST_BASE),
+                               ("hoist_shaft", "hoist_hi", HOIST_END)):
+        mesh.object(name, pivot)
+        owner = names.index(donor)
+        for part, slot, start, count, base in ranges:
+            if part != owner:
+                continue
+            raw = struct.unpack_from(f"<{count}I", data, index_start + 4 * start)
+            mapping = {vertex: i for i, vertex in enumerate(dict.fromkeys(raw))}
+            entries = []
+            for vertex in mapping:
+                fields = VERTEX.unpack_from(data, vertex_start + VERTEX.size * (base + vertex))
+                position = tuple(coordinate + offset for coordinate, offset in zip(fields[:3], pivot))
+                entries.append((position, fields[3:6], fields[6:9]))
+            emit(mesh, slot, entries, (mapping[index] for index in raw))
 
 
 def compact_ranges(mesh):
@@ -340,17 +356,22 @@ def compact_ranges(mesh):
     mesh.vertices, mesh.indices, mesh.ranges = vertices, indices, ranges
 
 
-def build_reference_model(stream, game, archive_reader, archive, reader_dir):
+def build_reference_model(stream, game, archive_reader, archive, reader_dir, dump_archive):
     mesh = NativeMesh(io.BytesIO())
     add_hooklift(mesh, load_hooklift(game, archive_reader))
     add_benson(mesh, *read_benson(archive, reader_dir))
-    add_hoist(mesh)
+    add_hoist(mesh, dump_archive)
     compact_ranges(mesh)
     mesh.finish()
     data = bytearray(mesh.stream.getvalue())
     indices = {name: i for i, (name, _) in enumerate(mesh.parts)}
-    for child, parent in (("hoist_base", "trailer_frame"), ("hoist_end", "bed")):
+    for child, parent in (("hoist_base", "trailer_frame"), ("hoist_end", "bed"),
+                          ("hoist_barrel", "trailer_frame"), ("hoist_shaft", "trailer_frame")):
         index, parent_index = indices[child], indices[parent]
         local = tuple(a - b for a, b in zip(mesh.parts[index][1], mesh.parts[parent_index][1]))
         struct.pack_into("<i3f", data, 24 + index * PART.size + 32, parent_index, *local)
+    lean = math.atan2(HOIST_END[1] - HOIST_BASE[1], HOIST_END[2] - HOIST_BASE[2])
+    for name, angle in (("hoist_barrel", -lean), ("hoist_shaft", math.pi - lean)):
+        rotation = (math.sin(angle / 2), 0.0, 0.0, math.cos(angle / 2))
+        struct.pack_into("<4f", data, 24 + indices[name] * PART.size + 48, *rotation)
     stream.write(data)
