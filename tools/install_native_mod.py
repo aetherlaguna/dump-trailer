@@ -182,6 +182,18 @@ side = "front"
 at = [0.0, 0.55, 4.05]
 """
 
+AXLE_RIG = """[[rigid_axle]]
+part = "axle_front"
+wheels = [0, 1]
+frame = 0
+
+[[rigid_axle]]
+part = "axle_rear"
+wheels = [2, 3]
+frame = 0
+
+"""
+
 WHEELS = (
     "wheel_front_right", "wheel_front_left", "wheel_rear_right", "wheel_rear_left"
 )
@@ -200,7 +212,7 @@ def install(mods_dir):
             for index, part in enumerate(WHEELS)
         )
         for name, content in (
-            ("mod.toml", MANIFEST), ("trailer.toml", TRAILER), ("trailer_rig.toml", rig)
+            ("mod.toml", MANIFEST), ("trailer.toml", TRAILER), ("trailer_rig.toml", rig + AXLE_RIG)
         ):
             (staging / name).write_text(content, encoding="utf-8")
         with (staging / "trailer.mesh").open("wb") as stream:
