@@ -1,7 +1,8 @@
-"""Generate an original Y-up, +Z-forward dump trailer blockout as an OBJ."""
+"""Generate an original Y-up, +Z-forward dump trailer blockout as OBJ or native DIGM v4."""
 
 import argparse
-from math import cos, sin, tau
+import struct
+from math import cos, sin, sqrt, tau
 from pathlib import Path
 
 
@@ -10,7 +11,7 @@ class Obj:
         self.stream = stream
         self.vertex_count = 0
 
-    def object(self, name):
+    def object(self, name, origin):
         self.stream.write(f"o {name}\n")
 
     def mesh(self, vertices, faces):
@@ -21,71 +22,136 @@ class Obj:
             self.stream.write(f"f {indices}\n")
         self.vertex_count += len(vertices)
 
-    def box(self, center, half):
-        x, y, z = center
-        dx, dy, dz = half
-        corners = [
-            (x - dx, y - dy, z - dz), (x + dx, y - dy, z - dz),
-            (x + dx, y + dy, z - dz), (x - dx, y + dy, z - dz),
-            (x - dx, y - dy, z + dz), (x + dx, y - dy, z + dz),
-            (x + dx, y + dy, z + dz), (x - dx, y + dy, z + dz),
-        ]
-        self.mesh(corners, [
-            (3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4),
-            (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7),
-        ])
+class NativeMesh:
+    def __init__(self, stream):
+        self.stream = stream
+        self.parts = []
+        self.ranges = []
+        self.vertices = bytearray()
+        self.indices = bytearray()
 
-    def wheel(self, x, z):
-        segments = 24
-        # The cylinder axis is X. The centre is 0.43 m above the ground.
-        vertices = [
-            (x + side, 0.43 + 0.43 * cos(tau * i / segments),
-             z + 0.43 * sin(tau * i / segments))
-            for side in (-0.20, 0.20)
-            for i in range(segments)
-        ]
-        faces = [
-            tuple(reversed(range(segments))),
-            tuple(range(segments, 2 * segments)),
-        ]
-        for i in range(segments):
-            following = (i + 1) % segments
-            faces.append((i, following, following + segments, i + segments))
-        self.mesh(vertices, faces)
+    def object(self, name, origin):
+        self.parts.append((name, origin))
+
+    def mesh(self, vertices, faces):
+        name, origin = self.parts[-1]
+        slot, color = {
+            "chassis": (3, (95, 101, 104)),
+            "bed": (10, (194, 115, 44)),
+            "tailgate": (10, (194, 115, 44)),
+        }.get(name, (2, (51, 51, 51)))
+        vertex_start = len(self.vertices) // 28
+        index_start = len(self.indices) // 4
+        for face in faces:
+            points = [vertices[index] for index in face]
+            a = [b - a for a, b in zip(points[0], points[1])]
+            b = [b - a for a, b in zip(points[0], points[2])]
+            normal = (a[1] * b[2] - a[2] * b[1],
+                      a[2] * b[0] - a[0] * b[2],
+                      a[0] * b[1] - a[1] * b[0])
+            length = sqrt(sum(axis * axis for axis in normal))
+            unit_normal = tuple(axis / length for axis in normal)
+            first = len(self.vertices) // 28 - vertex_start
+            for point in points:
+                local = tuple(value - offset for value, offset in zip(point, origin))
+                self.vertices += struct.pack("<6f4B", *local, *unit_normal, *color, 255)
+            for i in range(1, len(points) - 1):
+                self.indices += struct.pack("<3I", first, first + i, first + i + 1)
+        count = len(self.indices) // 4 - index_start
+        self.ranges.append((len(self.parts) - 1, slot, index_start, count, vertex_start))
+
+    def finish(self):
+        self.stream.write(struct.pack(
+            "<4s5I", b"DIGM", 4, len(self.parts), len(self.ranges),
+            len(self.vertices) // 28, len(self.indices) // 4,
+        ))
+        # Each part is a root; the game rig will bind it to a body or wheel.
+        for name, origin in self.parts:
+            self.stream.write(struct.pack("<32si7f", name.encode("ascii"), -1, *origin, 0, 0, 0, 1))
+        for mesh_range in self.ranges:
+            self.stream.write(struct.pack("<5I", *mesh_range))
+        self.stream.write(self.vertices)
+        self.stream.write(self.indices)
+        self.stream.write(struct.pack("<I", 0))
+        self.stream.write(struct.pack(f"<{len(self.ranges)}i", *([-1] * len(self.ranges))))
+
+def box(obj, center, half):
+    x, y, z = center
+    dx, dy, dz = half
+    corners = [
+        (x - dx, y - dy, z - dz), (x + dx, y - dy, z - dz),
+        (x + dx, y + dy, z - dz), (x - dx, y + dy, z - dz),
+        (x - dx, y - dy, z + dz), (x + dx, y - dy, z + dz),
+        (x + dx, y + dy, z + dz), (x - dx, y + dy, z + dz),
+    ]
+    obj.mesh(corners, [
+        (3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4),
+        (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7),
+    ])
+
+def wheel(obj, x, z):
+    segments = 24
+    # The cylinder axis is X. The centre is 0.43 m above the ground.
+    vertices = [
+        (x + side, 0.43 + 0.43 * cos(tau * i / segments),
+         z + 0.43 * sin(tau * i / segments))
+        for side in (-0.20, 0.20)
+        for i in range(segments)
+    ]
+    faces = [
+        tuple(reversed(range(segments))),
+        tuple(range(segments, 2 * segments)),
+    ]
+    for i in range(segments):
+        following = (i + 1) % segments
+        faces.append((i, following, following + segments, i + segments))
+    obj.mesh(vertices, faces)
 
 
 def build(stream):
-    obj = Obj(stream)
-    obj.object("chassis")
+    build_geometry(Obj(stream))
+
+
+def build_geometry(obj):
+    obj.object("chassis", (0.0, 0.0, 0.0))
     for x in (-0.47, 0.47):
-        obj.box((x, 0.72, 0.30), (0.08, 0.10, 2.05))
+        box(obj, (x, 0.72, 0.30), (0.08, 0.10, 2.05))
     for z in (-1.45, 0.0, 1.97):
-        obj.box((0.0, 0.72, z), (0.55, 0.08, 0.08))
-    obj.box((0.0, 0.62, 3.20), (0.10, 0.06, 0.85))
-    obj.box((0.0, 0.55, 4.05), (0.12, 0.04, 0.12))
+        box(obj, (0.0, 0.72, z), (0.55, 0.08, 0.08))
+    box(obj, (0.0, 0.62, 3.20), (0.10, 0.06, 0.85))
+    box(obj, (0.0, 0.55, 4.05), (0.12, 0.04, 0.12))
 
-    obj.object("bed")
-    obj.box((0.0, 0.90, 0.45), (1.05, 0.02, 2.10))
+    obj.object("bed", (0.0, 0.86, -1.70))
+    box(obj, (0.0, 0.90, 0.45), (1.05, 0.02, 2.10))
     for x in (-1.03, 1.03):
-        obj.box((x, 1.22, 0.45), (0.02, 0.30, 2.10))
-    obj.box((0.0, 1.22, 2.53), (1.01, 0.30, 0.02))
+        box(obj, (x, 1.22, 0.45), (0.02, 0.30, 2.10))
+    box(obj, (0.0, 1.22, 2.53), (1.01, 0.30, 0.02))
 
-    obj.object("tailgate")
-    obj.box((0.0, 1.22, -1.69), (1.05, 0.30, 0.02))
+    obj.object("tailgate", (0.0, 1.54, -1.69))
+    box(obj, (0.0, 1.22, -1.69), (1.05, 0.30, 0.02))
 
     for axle, z in (("front", 0.50), ("rear", -0.50)):
         for side, x in (("left", 0.875), ("right", -0.875)):
-            obj.object(f"wheel_{axle}_{side}")
-            obj.wheel(x, z)
+            obj.object(f"wheel_{axle}_{side}", (x, 0.43, z))
+            wheel(obj, x, z)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, help="path for a new OBJ file")
+    parser.add_argument("output", type=Path, help="path for a new .obj or .mesh file")
     args = parser.parse_args()
+    extension = args.output.suffix.lower()
+    if extension not in {".obj", ".mesh"}:
+        parser.error("output must end in .obj or .mesh")
     try:
-        with args.output.open("x", encoding="ascii", newline="\n") as stream:
-            build(stream)
+        if extension == ".mesh":
+            with args.output.open("xb") as stream:
+                mesh = NativeMesh(stream)
+                build_geometry(mesh)
+                mesh.finish()
+        else:
+            with args.output.open("x", encoding="ascii", newline="\n") as stream:
+                build(stream)
     except OSError as error:
         parser.exit(1, f"{error}\n")
 
