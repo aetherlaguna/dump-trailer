@@ -13,7 +13,7 @@ MANIFEST = """format = 2
 id = "aetherlaguna_trailer"
 name = "dump trailer"
 author = "AetherLaguna"
-version = 1
+version = 2
 
 [[item]]
 id = "aetherlaguna_tipper"
@@ -29,6 +29,16 @@ frames = [{ body = "chassis", at = [0.0, 0.0, 0.0] }, { tailgate = "tailgate" }]
 
 [model.paint]
 bed = [0.76, 0.45, 0.17]
+
+[[seat]]
+name = "operator"
+body = "chassis"
+part = "operator_seat"
+eye = [0.0, 1.74, 3.12]
+spring = { hz = 1.8, damping = 0.65, travel = 0.025 }
+fov_deg = 85
+chase_focus = { body = "chassis", at = [0.0, 1.2, 0.7] }
+chase_set = "drive"
 
 [[body]]
 name = "chassis"
@@ -61,6 +71,56 @@ at = [0.0, 0.86, -1.70]
 axis = [-1.0, 0.0, 0.0]
 min_deg = 0
 max_deg = 50
+
+[[control]]
+name = "raise_bed"
+label = "Dump bed"
+kind = "axis"
+key = "O / I"
+ends = ["lower", "raise"]
+
+[[engine]]
+name = "hydraulic_engine"
+seat = "operator"
+start_s = 0.7
+idle_rpm = 750
+rated_rpm = 1800
+
+# Native station vehicles require a drive unit. The throttle is fixed at zero.
+[[road_drive]]
+name = "station_drive"
+engine = "hydraulic_engine"
+axles = ["front", "rear"]
+throttle = 0.0
+steer = 0.0
+brake = 0.0
+park = 0.0
+steer_max_deg = 1
+steer_rate = 0.8
+brake_torque = 3000
+max_speed = 1
+engine_torque = 1
+torque_curve = [0.65, 1.0, 0.75]
+torque_peak_at = 0.45
+engine_inertia = 0.6
+gear_ratios = [3.4]
+reverse_ratios = [-3.4]
+differential_ratio = 4.0
+shift_down_idle = 1.4
+shift_up_frac = 0.86
+
+[[pump]]
+name = "hoist_pump"
+engine = "hydraulic_engine"
+
+[[ram]]
+name = "hoist"
+joint = "tip"
+pump = "hoist_pump"
+ask = "raise_bed.value"
+rate_deg = 3.5
+relief = 250000
+load = { container = "bed", reach = 2.1 }
 
 [[container]]
 name = "bed"
@@ -146,6 +206,7 @@ def install(mods_dir):
         with (staging / "trailer.mesh").open("wb") as stream:
             mesh = NativeMesh(stream)
             build_geometry(mesh)
+            mesh.object("operator_seat", (0.0, 0.82, 3.12))
             mesh.finish()
         staging.rename(destination)
     finally:
