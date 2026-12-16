@@ -21,6 +21,7 @@ MAX_TIP_DEG = 50
 SUSPENSION_MAX = 0.235
 SUSPENSION_FREQ = 2.20
 SUSPENSION_DAMPING = 0.80
+TYRE_FREQ = 3.00
 HOIST_TUBES = ("hoist_lo", "hoist_s1", "hoist_s2", "hoist_s3", "hoist_hi")
 
 
@@ -133,6 +134,7 @@ def build_item(source):
     item = re.sub(r"^suspension_max = .+$", f"suspension_max = {SUSPENSION_MAX}", item, flags=re.M)
     item = re.sub(r"^suspension_freq = .+$", f"suspension_freq = {SUSPENSION_FREQ}", item, flags=re.M)
     item = re.sub(r"^suspension_damping = .+$", f"suspension_damping = {SUSPENSION_DAMPING}", item, flags=re.M)
+    item = re.sub(r"^tyre_freq = .+$", f"tyre_freq = {TYRE_FREQ}", item, flags=re.M)
     return item
 
 
@@ -173,6 +175,7 @@ def install(donor, mods):
         "suspension_max": SUSPENSION_MAX,
         "suspension_freq": SUSPENSION_FREQ,
         "suspension_damping": SUSPENSION_DAMPING,
+        "tyre_freq": TYRE_FREQ,
     }
     assert [a["name"] for a in conf["axle"]] == conf["road_drive"][0]["axles"]
     assert all(a["body"] == "chassis" for a in conf["axle"])
@@ -199,7 +202,7 @@ def install(donor, mods):
 id = "{MOD_ID}"
 name = "{NAME}"
 author = "AetherLaguna (variant), keemm4 (original)"
-version = 4
+version = 5
 
 [[item]]
 id = "{MOD_ID}"
