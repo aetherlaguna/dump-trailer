@@ -16,7 +16,7 @@ MANIFEST = f"""format = 2
 id = "{MOD_ID}"
 name = "{NAME}"
 author = "AetherLaguna"
-version = 2
+version = 3
 
 [[item]]
 id = "{ITEM_ID}"
@@ -28,7 +28,7 @@ MACHINE = f"""name = "{NAME}"
 [model]
 file = "benson.mesh"
 rig = "benson_rig.toml"
-frames = [{{ body = "tractor" }}, {{ body = "trailer_frame" }}, {{ body = "bed" }}, {{ tailgate = "tailgate" }}, {{ body = "trailer_frame", at = [0.0, 0.70, -9.74] }}]
+frames = [{{ body = "tractor" }}, {{ body = "trailer_frame" }}, {{ body = "bed" }}, {{ tailgate = "tailgate" }}]
 
 [model.paint]
 bed = [0.72, 0.74, 0.76]
@@ -44,43 +44,60 @@ shape = [
 ]
 
 [[body]]
+name = "fifth_plate"
+origin = [0.0, 1.10, -2.45]
+mass = 85
+center_of_mass = [0.0, 1.10, -2.45]
+shape = [{{ box = [0.10, 0.04, 0.10], at = [0.0, 1.10, -2.45] }}]
+
+[[body]]
 name = "trailer_frame"
-origin = [0.0, 0.0, -8.29]
+origin = [0.0, 0.0, -6.99]
 mass = 2600
-center_of_mass = [0.0, 0.90, -8.80]
+center_of_mass = [0.0, 0.90, -7.50]
 hull = true
 shape = [
-  {{ box = [0.58, 0.15, 5.15], at = [0.0, 0.91, -9.15] }},
-  {{ box = [0.59, 0.06, 0.36], at = [0.0, 1.13, -3.75] }},
+  {{ box = [0.58, 0.15, 5.15], at = [0.0, 0.91, -7.85] }},
+  {{ box = [0.59, 0.06, 0.36], at = [0.0, 1.13, -2.45] }},
 ]
 
 [[body]]
 name = "bed"
-origin = [0.0, 1.17, -14.56]
+origin = [0.0, 1.17, -13.26]
 mass = 1750
 bears = true
 grains = true
 shape = [
-  {{ hopper = {{ floor_half_width = 1.00, rail_half_width = 1.30, floor_y = 1.25, knee_y = 1.60, rail_y = 3.24, front_z = -3.0, chute_z = -14.44, lip_z = -14.82, lip_rise = 0.04, front_lean_deg = 0.0, thickness = 0.045 }} }},
+  {{ hopper = {{ floor_half_width = 1.00, rail_half_width = 1.30, floor_y = 1.25, knee_y = 1.60, rail_y = 3.24, front_z = -1.70, chute_z = -13.14, lip_z = -13.52, lip_rise = 0.04, front_lean_deg = 0.0, thickness = 0.045 }} }},
 ]
 
 [[joint]]
 name = "fifth_wheel"
 kind = "articulation"
 parent = "tractor"
-child = "trailer_frame"
-at = [0.0, 1.10, -3.75]
+child = "fifth_plate"
+at = [0.0, 1.10, -2.45]
 axes = [
   {{ name = "roll", axis = [0.0, 0.0, 1.0], min_deg = -6, max_deg = 6 }},
   {{ name = "yaw", axis = [0.0, 1.0, 0.0], min_deg = -72, max_deg = 72 }},
 ]
 
 [[joint]]
+name = "fifth_pitch"
+kind = "hinge"
+parent = "fifth_plate"
+child = "trailer_frame"
+at = [0.0, 1.10, -2.45]
+axis = [1.0, 0.0, 0.0]
+min_deg = -9
+max_deg = 24
+
+[[joint]]
 name = "tip"
 kind = "hinge"
 parent = "trailer_frame"
 child = "bed"
-at = [0.0, 1.17, -14.56]
+at = [0.0, 1.17, -13.26]
 axis = [-1.0, 0.0, 0.0]
 min_deg = 0
 max_deg = 48
@@ -175,25 +192,29 @@ sells = true
 name = "tailgate"
 container = "bed"
 part = "tailgate"
-pivot = [0.0, 3.73, -14.90]
-foot = [0.0, 1.42, -14.90]
-bend = [0.0, 1.69, -14.90]
-top = [0.0, 3.64, -14.90]
+pivot = [0.0, 3.73, -13.60]
+foot = [0.0, 1.42, -13.60]
+bend = [0.0, 1.69, -13.60]
+top = [0.0, 3.64, -13.60]
 half_width = 1.28
 thickness = 0.045
 open_deg = 2
-chain_eye = [1.29, 3.85, -14.28]
+chain_eye = [1.29, 3.85, -12.98]
 chain_slack = 0.10
-chain_anchor = {{ body = "trailer_frame", at = [1.29, 1.08, -13.82] }}
+chain_anchor = {{ body = "trailer_frame", at = [1.29, 1.08, -12.52] }}
 
 [wheels]
 radius = 0.54
 width = 0.40
 rim_radius = 0.26
-mass = 95
-tyre_freq = 2.4
-tyre_damping = 0.7
-tyre_pressure = 220
+mass = 140
+suspension_min = 0.05
+suspension_max = 0.1295
+suspension_freq = 2.5
+suspension_damping = 0.6
+tyre_freq = 3.0
+tyre_damping = 0.6
+tyre_pressure = 700
 friction = 1.0
 wear = 3
 shear_gain = 3
@@ -219,17 +240,17 @@ mount = "tyre"
 [[axle]]
 name = "trailer_front"
 body = "trailer_frame"
-z = -11.01
+z = -9.71
 y = 0.54
-track = 1.92
+track = 2.06
 mount = "tyre"
 
 [[axle]]
 name = "trailer_rear"
 body = "trailer_frame"
-z = -12.29
+z = -10.99
 y = 0.54
-track = 1.92
+track = 2.06
 mount = "tyre"
 
 [[bogie]]
@@ -241,7 +262,7 @@ rate = 0.6
 [[bogie]]
 name = "trailer_tandem"
 axles = ["trailer_front", "trailer_rear"]
-pitch_max_deg = 14
+pitch_max_deg = 8
 rate = 0.6
 """
 
@@ -251,17 +272,18 @@ def build_rig():
         f'[[posed]]\npart = "{part}"\nframe = {frame}'
         for frame, part in enumerate(("tractor", "trailer_frame", "bed", "tailgate"))
     ]
-    blocks.append('[[posed]]\npart = "lift_axle"\nframe = 4')
+
     for index, (axle, frame) in enumerate(AXLES):
         first = index * 2
         for wheel_index, side in enumerate(("r", "l"), start=first):
             blocks.append(
                 f'[[road_wheel]]\npart = "wheel_{axle}_{side}"\nwheel = {wheel_index}'
             )
-        blocks.append(
-            f'[[rigid_axle]]\npart = "axle_{axle}"\n'
-            f'wheels = [{first}, {first + 1}]\nframe = {frame}'
-        )
+        for part in (f"axle_{axle}", f"fender_{axle}") if frame == 1 else (f"axle_{axle}",):
+            blocks.append(
+                f'[[rigid_axle]]\npart = "{part}"\n'
+                f'wheels = [{first}, {first + 1}]\nframe = {frame}'
+            )
     return "\n\n".join(blocks) + "\n"
 
 
