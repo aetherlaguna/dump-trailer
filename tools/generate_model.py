@@ -1,4 +1,4 @@
-"""Generate an original Y-up, +Z-forward dump trailer blockout as OBJ or native DIGM v4."""
+"""Generate an original Y-up, +Z-forward dump trailer blockout based on the GD4-20HS layout."""
 
 import argparse
 import struct
@@ -40,8 +40,11 @@ class NativeMesh:
             "bed": (0, (255, 255, 255)),
             "tailgate": (0, (255, 255, 255)),
         }.get(name, (2, (51, 51, 51)))
-        vertex_start = len(self.vertices) // 28
+        part = len(self.parts) - 1
         index_start = len(self.indices) // 4
+        vertex_start = len(self.vertices) // 28
+        if self.ranges and self.ranges[-1][:2] == (part, slot):
+            _, _, index_start, _, vertex_start = self.ranges.pop()
         for face in faces:
             points = [vertices[index] for index in face]
             a = [b - a for a, b in zip(points[0], points[1])]
@@ -58,7 +61,7 @@ class NativeMesh:
             for i in range(1, len(points) - 1):
                 self.indices += struct.pack("<3I", first, first + i, first + i + 1)
         count = len(self.indices) // 4 - index_start
-        self.ranges.append((len(self.parts) - 1, slot, index_start, count, vertex_start))
+        self.ranges.append((part, slot, index_start, count, vertex_start))
 
     def finish(self):
         self.stream.write(struct.pack(
@@ -76,7 +79,7 @@ class NativeMesh:
         paint_areas = [0 if slot == 0 else -1 for _, slot, _, _, _ in self.ranges]
         self.stream.write(struct.pack(f"<{len(paint_areas)}i", *paint_areas))
 
-def box(obj, center, half):
+def box(obj, center, half, *, lean=0.0, skew=0.0):
     x, y, z = center
     dx, dy, dz = half
     corners = [
@@ -85,13 +88,15 @@ def box(obj, center, half):
         (x - dx, y - dy, z + dz), (x + dx, y - dy, z + dz),
         (x + dx, y + dy, z + dz), (x - dx, y + dy, z + dz),
     ]
+    corners = [(cx + lean * (cy - y) + skew * (cz - z), cy, cz)
+               for cx, cy, cz in corners]
     obj.mesh(corners, [
         (3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4),
         (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7),
     ])
 
 def wheel(obj, x, z):
-    segments = 24
+    segments = 12
     # The cylinder axis is X. The centre is 0.43 m above the ground.
     vertices = [
         (x + side, 0.43 + 0.43 * cos(tau * i / segments),
@@ -117,15 +122,20 @@ def build_geometry(obj):
     obj.object("chassis", (0.0, 0.0, 0.0))
     for x in (-0.47, 0.47):
         box(obj, (x, 0.72, 0.30), (0.08, 0.10, 2.05))
-    for z in (-1.45, 0.0, 1.97):
+    for z in (-0.50, 0.50):
         box(obj, (0.0, 0.72, z), (0.55, 0.08, 0.08))
-    box(obj, (0.0, 0.62, 3.20), (0.10, 0.06, 0.85))
+    # The A-frame drawbar narrows toward the stock coupling eye.
+    for side in (-1, 1):
+        box(obj, (side * 0.25, 0.62, 3.10), (0.06, 0.06, 0.90), skew=-side * 0.24)
+    box(obj, (0.0, 0.32, 3.55), (0.07, 0.23, 0.07))
     box(obj, (0.0, 0.55, 4.05), (0.12, 0.04, 0.12))
 
     obj.object("bed", (0.0, 0.86, -1.70))
     box(obj, (0.0, 0.90, 0.45), (1.05, 0.02, 2.10))
-    for x in (-1.03, 1.03):
-        box(obj, (x, 1.22, 0.45), (0.02, 0.30, 2.10))
+    # Flared side sheets and rolled top rails, without textured rivets or decals.
+    for side in (-1, 1):
+        box(obj, (side * 1.0, 1.22, 0.45), (0.025, 0.30, 2.10), lean=side * 0.13)
+        box(obj, (side * 1.04, 1.51, 0.45), (0.035, 0.025, 2.10))
     box(obj, (0.0, 1.22, 2.53), (1.01, 0.30, 0.02))
 
     obj.object("tailgate", (0.0, 1.54, -1.69))
